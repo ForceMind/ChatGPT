@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { shellWindow } from '../tests/helpers/shell.ts';
 
 // A bounded native-input acceptance check. Bounds are set only for setup;
 // success requires an actual move after baseline, without JS moving the window.
@@ -33,7 +34,7 @@ try {
       PROFILES_FIXTURE_ORIGIN: origin
     }
   });
-  const page = await application.firstWindow();
+  const page = await shellWindow(application);
   await page.getByRole('button', { name: '切换账号', exact: true }).waitFor();
   await page.evaluate(async () => {
     const s = await window.profiles.snapshot();

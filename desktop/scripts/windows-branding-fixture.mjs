@@ -17,6 +17,7 @@ import {
 import os from 'node:os';
 import path from 'node:path';
 import { _electron as electron } from '@playwright/test';
+import { shellWindow } from '../tests/helpers/shell.ts';
 
 const readJSON = (file) => JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
 const sha = (file) => createHash('sha256').update(readFileSync(file)).digest('hex');
@@ -221,8 +222,8 @@ export async function runWindowsBrandingMatrix() {
       assert.equal(proof.storage, token);
     }
     if (!seed && path.basename(executable) === 'ChatGPT Studio.exe') {
-      const shell = await app.firstWindow();
-      await shell.waitForFunction(async () => (await window.profiles.snapshot()).update?.installMode === 'automatic');
+      const shell = await shellWindow(app);
+      await shell.waitForFunction(async () => (await window.profiles?.snapshot())?.update?.installMode === 'automatic');
     }
     await app.close();
     app = undefined;
