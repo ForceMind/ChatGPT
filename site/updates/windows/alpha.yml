@@ -3,21 +3,21 @@
   "appId": "com.forcemind.chatgpt.profiles",
   "platform": "win32",
   "architecture": "x64",
-  "version": "2026.11.22",
-  "releaseDate": "2026-11-23T03:51:08Z",
-  "releaseNotes": "Windows EXE 安装完成后，双击安装目录里的 Start-Isolated.cmd 可启动独立实例。普通实例和独立实例可同时运行，各自保存登录与应用数据。覆盖安装前请退出两边。\n\n本次提供 Windows x64 EXE 与免安装 ZIP。应用内更新使用完整包。Windows EXE 尚未配置 Authenticode 签名。\n",
+  "version": "2026.12.9",
+  "releaseDate": "2026-12-09T10:13:12Z",
+  "releaseNotes": "## Windows 启动与标签恢复\n\n- 启动时优先打开当前页面。当前账号最多预热两个历史标签，其他历史标签在切换时按需恢复。\n- 在线页面就绪后立即显示。断网或网页加载失败时，可以查看已有的本地加密快照。\n- 切换已打开的标签时保留网页状态。正常退出再打开时恢复上次选中的账号、标签和网页。\n- 提供 Windows x64 EXE 和免安装 ZIP。应用内更新使用完整包。EXE 安装包未配置 Authenticode 签名。\n",
   "files": [
     {
-      "url": "https://github.com/ForceMind/ChatGPT/releases/download/v2026.11.22/ChatGPT-Studio-2026.11.22-windows-x64-setup.exe",
-      "size": 131367752,
-      "sha256": "2d1f23e0b967259003a257c083d9133fc12bce985159c57f1d20257958f2d89e",
-      "sha512": "UXldYDv59gen9kGQuqJXVMnq+hrKYoHsaHlr1be4uJ7X06mvscP3xmIPYXqcPEpowny5b0oWrYKJvLqR5IazoA=="
+      "url": "https://github.com/ForceMind/ChatGPT/releases/download/v2026.12.9/ChatGPT-Studio-2026.12.9-windows-x64-setup.exe",
+      "size": 131366368,
+      "sha256": "34f45a023f095d978b05501ab98ebfee31e4f4e67827f557728c48f4a0ad8d4a",
+      "sha512": "kyFyJ+tBxUnVClbfWkMAoOH+bublMueD5X1fE/wR0obTyRqHdEhW6tFJMG5ObU69PckO1EMYTdGjCfMURPxR/Q=="
     },
     {
-      "url": "https://github.com/ForceMind/ChatGPT/releases/download/v2026.11.22/ChatGPT-Studio-2026.11.22-windows-x64.zip",
-      "size": 181320196,
-      "sha256": "abc04427030024d2a442d80a593281538af12d9a5ae1c2acd2d69a34a0876ddd",
-      "sha512": "Ny2I5IVR2erVphYSaxLQgz8st8g5Mn2WOmYCkXsFmOXGdjKBno1SKz8hcBCdT5sgRr2YWbb/7HmHYV50cyAjHg=="
+      "url": "https://github.com/ForceMind/ChatGPT/releases/download/v2026.12.9/ChatGPT-Studio-2026.12.9-windows-x64.zip",
+      "size": 181322152,
+      "sha256": "af6aba35da4ccb942ad7a650a9a7d787304fe1670faf9f46bd1661200bc61a94",
+      "sha512": "y+LlssxKxHrEOWgwFuMyJ11zmOfJIIuZazYjQNodrMQP3LqNdYBo1BnCc9Ns3F5VEPgFkI9/Vqa2/rpLmllhjg=="
     }
   ]
 }

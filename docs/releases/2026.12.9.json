@@ -1,0 +1,45 @@
+{
+  "schema": 1,
+  "version": "2026.12.9",
+  "sourceCommit": "5f268357cf34c85fc87aa7ecbea142024595f499",
+  "prerelease": false,
+  "publishedAt": "2026-12-09T10:13:12Z",
+  "release": "https://github.com/ForceMind/ChatGPT/releases/tag/v2026.12.9",
+  "releaseID": 474918910,
+  "signing": {
+    "windows": "unsigned"
+  },
+  "evidence": {
+    "windows": {
+      "sourceCommit": "5f268357cf34c85fc87aa7ecbea142024595f499",
+      "version": "2026.12.9",
+      "installer": "passed",
+      "upgrade": "passed",
+      "nativeRetention": "passed",
+      "runId": 48275007335,
+      "url": "https://github.com/ForceMind/ChatGPT/actions/runs/48275007335"
+    }
+  },
+  "artifacts": [
+    {
+      "file": "ChatGPT-Studio-2026.12.9-windows-x64-setup.exe",
+      "bytes": 131366368,
+      "sha256": "34f45a023f095d978b05501ab98ebfee31e4f4e67827f557728c48f4a0ad8d4a",
+      "sha512": "kyFyJ+tBxUnVClbfWkMAoOH+bublMueD5X1fE/wR0obTyRqHdEhW6tFJMG5ObU69PckO1EMYTdGjCfMURPxR/Q==",
+      "url": "https://github.com/ForceMind/ChatGPT/releases/download/v2026.12.9/ChatGPT-Studio-2026.12.9-windows-x64-setup.exe",
+      "platform": "windows",
+      "purpose": "installer",
+      "releaseAssetID": 854810533
+    },
+    {
+      "file": "ChatGPT-Studio-2026.12.9-windows-x64.zip",
+      "bytes": 181322152,
+      "sha256": "af6aba35da4ccb942ad7a650a9a7d787304fe1670faf9f46bd1661200bc61a94",
+      "sha512": "y+LlssxKxHrEOWgwFuMyJ11zmOfJIIuZazYjQNodrMQP3LqNdYBo1BnCc9Ns3F5VEPgFkI9/Vqa2/rpLmllhjg==",
+      "url": "https://github.com/ForceMind/ChatGPT/releases/download/v2026.12.9/ChatGPT-Studio-2026.12.9-windows-x64.zip",
+      "platform": "windows",
+      "purpose": "portable",
+      "releaseAssetID": 854810539
+    }
+  ]
+}
