@@ -51,14 +51,17 @@ test('Desktop keeps native pages through close/reopen, account/tab switches and 
       const s = await state();
       return s.profiles.find((p) => p.id === s.activeProfileId)!.activeTabId;
     };
-    const visible = async <T = any>(code: string): Promise<T> =>
-      app!.evaluate(({ BrowserWindow }, code) => {
-        const w = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL() === 'app://shell/index.html')!;
-        const views = w.contentView.children as Electron.WebContentsView[];
-        const c = (views.find((v) => v.getVisible()) || views[0])?.webContents;
-        if (!c) return;
-        return c.executeJavaScript(code);
-      }, code);
+    const visible = async <T = any>(code: string, requireVisible = false): Promise<T> =>
+      app!.evaluate(
+        ({ BrowserWindow }, { code, requireVisible }) => {
+          const w = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL() === 'app://shell/index.html')!;
+          const views = w.contentView.children as Electron.WebContentsView[];
+          const c = (views.find((v) => v.getVisible()) ?? (requireVisible ? undefined : views[0]))?.webContents;
+          if (!c) return;
+          return c.executeJavaScript(code);
+        },
+        { code, requireVisible }
+      );
     const ready = async () => {
       await expect
         .poll(() =>
@@ -260,14 +263,19 @@ test('Desktop keeps native pages through close/reopen, account/tab switches and 
     const otherTab = (await state()).profiles.find((p) => p.id === otherProfile)!.activeTabId;
     expect(existsSync(path.join(root, 'data', 'recovery', otherProfile, otherTab + '.bin'))).toBe(true);
     await shell.evaluate(() => window.profiles.command({ type: 'panel' }));
-    await ready();
-    const authInstance = await visible('window.instance');
+    await expect.poll(() => visible('window.instance', true)).toBeTruthy();
+    const authInstance = await visible('window.instance', true);
     await visible(
-      `const password=document.createElement('input');password.type='password';password.value='LOCAL-FIXTURE-CREDENTIAL';document.body.append(password);password.focus();`
+      `const password=document.createElement('input');password.type='password';password.value='LOCAL-FIXTURE-CREDENTIAL';document.body.append(password);password.focus();`,
+      true
     );
     const authBefore = await visible(
-      `({instance:window.instance,url:location.href,passwords:[...document.querySelectorAll('input[type="password"]')].map(e=>({rects:e.getClientRects().length,display:getComputedStyle(e).display}))})`
+      `({instance:window.instance,url:location.href,passwords:[...document.querySelectorAll('input[type="password"]')].map(e=>({rects:e.getClientRects().length,display:getComputedStyle(e).display}))})`,
+      true
     );
+    expect(authBefore.instance).toBe(authInstance);
+    expect(authBefore.passwords[0]?.rects).toBeGreaterThan(0);
+    expect((await state()).offline).toBeUndefined();
     writeFileSync(
       info.outputPath('auth-before-close.json'),
       JSON.stringify({ state: await state(), page: authBefore })
@@ -281,9 +289,15 @@ test('Desktop keeps native pages through close/reopen, account/tab switches and 
       JSON.stringify({ reply: restored, state: await state() })
     );
     expect(restored.ok).toBe(true);
-    await ready();
-    expect(await visible('window.instance')).not.toBe(authInstance);
-    expect(await visible('!!document.querySelector("input[type=password]")')).toBe(false);
+    await expect
+      .poll(async () => {
+        const page = await visible<{ instance?: string; hasPassword: boolean }>(
+          '({instance:window.instance,hasPassword:!!document.querySelector("input[type=password]")})',
+          true
+        );
+        return Boolean(page?.instance && page.instance !== authInstance && !page.hasPassword);
+      })
+      .toBe(true);
     await quit();
   } finally {
     await app?.close().catch(() => {});
