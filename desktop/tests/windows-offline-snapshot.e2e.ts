@@ -1,5 +1,5 @@
 import { test, expect, _electron as electron, type ElectronApplication } from '@playwright/test';
-import { createServer } from 'node:http';
+import { createServer, type ServerResponse } from 'node:http';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -11,13 +11,35 @@ test('Windows restores an encrypted read-only conversation offline, reconnects w
   test.skip(process.platform !== 'win32');
   const root = mkdtempSync(path.join(os.tmpdir(), 'studio-windows-offline-'));
   let app: ElectronApplication | undefined,
-    offline = false,
+    mode: 'online' | 'disconnected' | 'http-error' | 'delayed' = 'online',
+    pendingContent: ServerResponse | undefined,
+    pendingImage: ServerResponse | undefined,
     sends = 0;
   const transcript = 'Private Windows conversation snapshot fixture',
     draft = 'Unsent Windows draft - preserve locally';
   const server = createServer((q, r) => {
-    if (offline) {
+    if (mode === 'disconnected') {
       q.socket.destroy();
+      return;
+    }
+    if (mode === 'http-error') {
+      r.writeHead(503, { 'Content-Type': 'text/html;charset=utf-8', 'Cache-Control': 'no-store' });
+      r.end('<textarea id="prompt-textarea">Error page placeholder</textarea>');
+      return;
+    }
+    if (mode === 'delayed') {
+      if (q.url === '/live-content') {
+        pendingContent = r;
+        return;
+      }
+      if (q.url === '/slow-image') {
+        pendingImage = r;
+        return;
+      }
+      r.writeHead(200, { 'Content-Type': 'text/html;charset=utf-8', 'Cache-Control': 'no-store' });
+      r.end(
+        '<!doctype html><img src="/slow-image"><main></main><script>fetch("/live-content").then(r=>r.text()).then(html=>document.querySelector("main").innerHTML=html)</script>'
+      );
       return;
     }
     if (q.url === '/send') {
@@ -57,6 +79,12 @@ test('Windows restores an encrypted read-only conversation offline, reconnects w
       },
       { origin, code }
     );
+  const quit = async () => {
+    const closing = app!.waitForEvent('close');
+    await app!.evaluate(({ app }) => app.quit());
+    await closing;
+    app = undefined;
+  };
   try {
     let shell = await launch();
     await expect.poll(() => remote('window.fixtureReady')).toBe(true);
@@ -73,14 +101,17 @@ test('Windows restores an encrypted read-only conversation offline, reconnects w
     const before = await shell.evaluate(() => window.profiles.snapshot()),
       profile = before.activeProfileId,
       tab = before.profiles.find((p) => p.id === profile)!.activeTabId;
-    const closing = app!.waitForEvent('close');
-    await app!.evaluate(({ app }) => app.quit());
-    await closing;
-    app = undefined;
+    await quit();
     const encrypted = readFileSync(path.join(root, 'data/recovery', profile, tab + '.bin'));
     expect(encrypted.includes(Buffer.from(transcript))).toBe(false);
     expect(encrypted.includes(Buffer.from(draft))).toBe(false);
-    offline = true;
+    mode = 'http-error';
+    shell = await launch();
+    await expect.poll(() => remote('document.querySelector("textarea")?.value')).toBe('Error page placeholder');
+    await expect(shell.getByLabel('本地页面快照')).toBeVisible();
+    await quit();
+    expect(readFileSync(path.join(root, 'data/recovery', profile, tab + '.bin'))).toEqual(encrypted);
+    mode = 'disconnected';
     shell = await launch();
     await expect(shell.getByLabel('本地页面快照')).toBeVisible();
     const snapshot = await shell.evaluate(() => window.profiles.snapshot());
@@ -91,11 +122,39 @@ test('Windows restores an encrypted read-only conversation offline, reconnects w
     await expect(shell.locator('.offline-message').filter({ hasText: transcript })).toBeVisible();
     expect(sends).toBe(0);
     await shell.screenshot({ path: info.outputPath('windows-encrypted-offline-snapshot.png') });
-    offline = false;
+    mode = 'online';
     await shell.getByRole('button', { name: '重新连接', exact: true }).click();
     await expect.poll(() => remote('document.querySelector("textarea")?.value')).toBe(draft);
     await expect(shell.getByLabel('本地页面快照')).toHaveCount(0);
     expect(await remote('document.cookie')).toContain('offline_owner=kept');
+    expect(sends).toBe(0);
+    await quit();
+
+    mode = 'delayed';
+    shell = await launch();
+    await expect(shell.getByLabel('本地页面快照')).toBeVisible();
+    await expect.poll(() => Boolean(pendingContent && pendingImage)).toBe(true);
+    pendingContent!.end('<textarea id="prompt-textarea"></textarea>');
+    await expect(shell.getByLabel('本地页面快照')).toHaveCount(0);
+    expect(pendingImage!.writableEnded).toBe(false);
+    await app!.evaluate(({ BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows().find((win) => win.webContents.getURL() === 'app://shell/index.html')!;
+      const view = (w.contentView.children as Electron.WebContentsView[]).find((item) => item.getVisible())!;
+      view.webContents.focus();
+      view.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'A' });
+      view.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'A' });
+    });
+    const observePendingDocument = (code: string) =>
+      app!.evaluate(({ BrowserWindow }, code) => {
+        const w = BrowserWindow.getAllWindows().find((win) => win.webContents.getURL() === 'app://shell/index.html')!;
+        const view = (w.contentView.children as Electron.WebContentsView[]).find((item) => item.getVisible())!;
+        return view.webContents.mainFrame.executeJavaScript(code);
+      }, code);
+    await expect.poll(() => observePendingDocument('!!window.__profilesResume?.cancelled')).toBe(true);
+    await observePendingDocument('document.querySelector("textarea").value = "New user input"');
+    pendingImage!.end();
+    await expect.poll(() => remote('document.querySelector("textarea")?.value')).toBe('New user input');
+    await expect.poll(() => remote('!!window.__profilesResume')).toBe(false);
     expect(sends).toBe(0);
   } finally {
     await app?.close().catch(() => {});

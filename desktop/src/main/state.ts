@@ -202,6 +202,10 @@ export class StateStore {
   read(): SavedState {
     return structuredClone(this.current);
   }
+  profileHeaderMeta(id: string): { exists: boolean; language?: string } {
+    const profile = this.current.profiles.find((p) => p.id === id);
+    return profile ? { exists: true, language: profile.language } : { exists: false };
+  }
   commit(mutate: (state: SavedState) => void): SavedState {
     const next = this.read();
     mutate(next);

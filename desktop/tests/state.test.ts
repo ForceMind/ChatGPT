@@ -180,3 +180,14 @@ test('new project-role favorites and workspace selection persist without changin
   );
   assert.equal(readFileSync(store.file, 'utf8'), saved);
 });
+test('profileHeaderMeta 返回账号存在性与语言且反映提交后的变更', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'profiles-header-meta-')),
+    store = new StateStore(dir),
+    id = store.read().profiles[0].id;
+  assert.deepEqual(store.profileHeaderMeta(id), { exists: true, language: 'zh-CN' });
+  assert.deepEqual(store.profileHeaderMeta(randomUUID()), { exists: false });
+  store.commit((s) => {
+    s.profiles[0].language = 'en-US';
+  });
+  assert.deepEqual(store.profileHeaderMeta(id), { exists: true, language: 'en-US' });
+});

@@ -46,11 +46,10 @@ function pageState() {
         : undefined
   };
 }
-function restorePage(record: PageResume, restoreDraft: boolean, forceReading: boolean) {
+function watchResumeInput(token: string): boolean {
   const host = window as typeof window & {
     __profilesResume?: { token: string; cancelled: boolean; cleanup: () => void };
   };
-  const token = record.tabId + ':' + record.capturedAt;
   if (host.__profilesResume?.token !== token) {
     host.__profilesResume?.cleanup();
     const current = { token, cancelled: false, cleanup: () => {} };
@@ -62,7 +61,15 @@ function restorePage(record: PageResume, restoreDraft: boolean, forceReading: bo
     events.forEach((name) => window.addEventListener(name, onInput, { capture: true, passive: true }));
     host.__profilesResume = current;
   }
-  if (host.__profilesResume?.cancelled) return 'cancelled';
+  return !host.__profilesResume?.cancelled;
+}
+function restorePage(
+  record: PageResume,
+  restoreDraft: boolean,
+  forceReading: boolean,
+  watchInput: (token: string) => boolean
+) {
+  if (!watchInput(record.tabId + ':' + record.capturedAt)) return 'cancelled';
   const visible = (e: Element) => !!e.getClientRects().length;
   if ([...document.querySelectorAll('input[type="password"],input[autocomplete="one-time-code"]')].some(visible))
     return 'cancelled';
@@ -135,12 +142,63 @@ export async function applyResume(
 ): Promise<'restored' | 'conflict' | 'waiting' | 'already-sent' | 'cancelled' | undefined> {
   if (contents.isDestroyed() || resumeURL(contents.getURL(), fixtureOrigin) !== record.url) return;
   return contents.executeJavaScript(
-    '(' + restorePage.toString() + ')(' + JSON.stringify(record) + ',true,' + JSON.stringify(forceReading) + ')',
+    '(' +
+      restorePage.toString() +
+      ')(' +
+      JSON.stringify(record) +
+      ',true,' +
+      JSON.stringify(forceReading) +
+      ',' +
+      watchResumeInput.toString() +
+      ')',
     true
   );
 }
 
-export async function finishResume(contents: WebContents, record: PageResume): Promise<void> {
+function whenPageUsable(watchInput: () => boolean): Promise<boolean> {
+  const usable = () =>
+    Array.from(
+      document.querySelectorAll(
+        '[data-message-id],[data-message-author-role],#prompt-textarea,input[type="password"],input[autocomplete="one-time-code"]'
+      )
+    ).some((element) => element.getClientRects().length > 0);
+  if (usable()) {
+    watchInput();
+    return Promise.resolve(true);
+  }
+  return new Promise((resolve) => {
+    const observer = new MutationObserver(() => {
+      if (!usable()) return;
+      observer.disconnect();
+      clearTimeout(timeout);
+      watchInput();
+      resolve(true);
+    });
+    const timeout = setTimeout(() => {
+      observer.disconnect();
+      resolve(false);
+    }, 15000);
+    observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true });
+  });
+}
+
+export function prepareLiveResume(
+  contents: WebContents,
+  record: Pick<PageResume, 'tabId' | 'capturedAt'>
+): Promise<boolean> {
+  const token = JSON.stringify(record.tabId + ':' + record.capturedAt);
+  // The main frame can be usable while an image or another subresource is still loading.
+  return contents.mainFrame
+    .executeJavaScript(
+      '(' + whenPageUsable.toString() + ')(() => (' + watchResumeInput.toString() + ')(' + token + '))'
+    )
+    .then((result) => result === true);
+}
+
+export async function finishResume(
+  contents: WebContents,
+  record: Pick<PageResume, 'tabId' | 'capturedAt'>
+): Promise<void> {
   if (contents.isDestroyed()) return;
   const token = JSON.stringify(record.tabId + ':' + record.capturedAt);
   await contents.executeJavaScript(

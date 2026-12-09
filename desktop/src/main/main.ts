@@ -1,7 +1,7 @@
 import { protectRemoteInput } from './remote-input';
 import { RecoveryStore, RecentlyClosedPages, resumeURL } from './recovery-store';
 import { RecoveryAccess, type PresenceKey } from './recovery-access';
-import { captureResume, applyResume, finishResume } from './page-resume';
+import { captureResume, applyResume, finishResume, prepareLiveResume } from './page-resume';
 import { collectCheckpoint, checkpointDocument } from './page-checkpoint';
 import { RecoveryCheckpoints, commitRecoveryCheckpoint } from './recovery-checkpoint';
 import { UpdateManager } from './update-manager';
@@ -75,6 +75,7 @@ import { MacMenuBar } from './mac-menu-bar';
 import { migrateBundleName } from './bundle-name';
 
 const desktopWorkspace = desktopWorkspaceEnabled(process.platform);
+const windowsStartup = desktopWorkspace && process.platform === 'win32';
 const testMode = !app.isPackaged && process.env.PROFILES_E2E === '1';
 const isolatedWindowsInstance =
   process.platform === 'win32' &&
@@ -152,7 +153,12 @@ let quitting = false;
 let commandQueue: Promise<unknown> = Promise.resolve();
 let boundsTimer: ReturnType<typeof setTimeout> | undefined;
 const pageLanguages = new Map<number, string>();
+const acceptLanguageHeaders = new Map<string, string>();
 const nativeAgents = new Map<string, NativeAgentMetadata>();
+let windowsNativeAgent: NativeAgentMetadata | undefined;
+const MAX_STARTUP_WARM_TABS = 2;
+const STARTUP_WARM_DELAY_MS = 2000;
+const STARTUP_WARM_STEP_DELAY_MS = 300;
 const viewLayout = new Map<string, { width: number; height: number; visible: boolean }>();
 let lastWindowTitle = '';
 let publishTimer: ReturnType<typeof setTimeout> | undefined;
@@ -380,7 +386,14 @@ async function checkpointTab(id: string, strict = false, allowMerge = false): Pr
   if (!contents || contents.isDestroyed()) return;
   try {
     await recoveryCheckpoints.run(`${id}:${contents.id}`, strict, async (forced, active) => {
-      if (!recovery || recoveryChanging || restoringPages.has(id) || blockedRecovery.has(id)) return;
+      if (
+        !recovery ||
+        recoveryChanging ||
+        restoringPages.has(id) ||
+        blockedRecovery.has(id) ||
+        (windowsStartup && status.get(id)?.error)
+      )
+        return;
       const tab = [...store.read().tabs, ...store.read().closedTabs].find((t) => t.id === id);
       if (!tab || pendingProfiles.has(tab.profileId)) return;
       const target = recovery,
@@ -392,6 +405,7 @@ async function checkpointTab(id: string, strict = false, allowMerge = false): Pr
         !recoveryChanging &&
         !restoringPages.has(id) &&
         !blockedRecovery.has(id) &&
+        (!windowsStartup || !status.get(id)?.error) &&
         !pendingProfiles.has(tab.profileId) &&
         views.get(id)?.webContents === contents &&
         !contents.isDestroyed() &&
@@ -453,11 +467,20 @@ async function checkpointWorkspace(): Promise<void> {
   for (let i = 0; i < ids.length; i += 2) await Promise.all(ids.slice(i, i + 2).map((id) => checkpointTab(id, true)));
   await recovery?.idle();
 }
-async function restoreTab(tab: Tab, contents: WebContents, available: () => boolean = () => true): Promise<void> {
+async function restoreTab(
+  tab: Tab,
+  contents: WebContents,
+  available: () => boolean = () => true,
+  prefetched?: PageResume
+): Promise<void> {
   if (!recovery || !available()) return;
   let saved: PageResume | undefined;
   try {
-    const record = await recovery.load(tab.profileId, tab.id, contents.getURL());
+    const currentUrl = contents.getURL();
+    const record =
+      prefetched && prefetched.url === resumeURL(currentUrl, fixtureOrigin)
+        ? prefetched
+        : await recovery.load(tab.profileId, tab.id, currentUrl);
     if (!record || !available() || pendingProfiles.has(tab.profileId)) return;
     saved = record;
     if (record.alternativeDraft)
@@ -493,11 +516,27 @@ async function warmPreviousTabs(): Promise<void> {
   if (warming || !desktopWorkspace) return;
   warming = true;
   try {
-    const active = activeProfile().activeTabId;
-    await pageReady.get(active);
-    for (const tab of store.read().tabs.filter((t) => t.loaded && t.id !== active)) {
-      if (quitting || quitPending || !win || win.isDestroyed()) break;
-      if (!store.read().tabs.some((t) => t.id === tab.id)) continue;
+    const initial = activeProfile();
+    const startupWindow = win;
+    await pageReady.get(initial.activeTabId);
+    const canWarm = () => {
+      if (quitting || quitPending || !win || win.isDestroyed()) return false;
+      if (!windowsStartup) return true;
+      const profile = activeProfile();
+      return win === startupWindow && profile.id === initial.id && profile.activeTabId === initial.activeTabId;
+    };
+    if (!canWarm()) return;
+    if (windowsStartup) {
+      await new Promise<void>((resolve) => setTimeout(resolve, STARTUP_WARM_DELAY_MS).unref());
+      if (!canWarm()) return;
+    }
+    const previous = store.read().tabs.filter((t) => t.loaded && t.id !== initial.activeTabId);
+    const candidates = windowsStartup
+      ? previous.filter((t) => t.profileId === initial.id && !views.has(t.id)).slice(0, MAX_STARTUP_WARM_TABS)
+      : previous;
+    for (const tab of candidates) {
+      if (!canWarm()) break;
+      if ((windowsStartup && views.has(tab.id)) || !store.read().tabs.some((t) => t.id === tab.id)) continue;
       ensureView(tab);
       await Promise.race([
         pageReady.get(tab.id),
@@ -506,6 +545,8 @@ async function warmPreviousTabs(): Promise<void> {
           t.unref();
         })
       ]);
+      if (!canWarm()) break;
+      if (windowsStartup) await new Promise<void>((resolve) => setTimeout(resolve, STARTUP_WARM_STEP_DELAY_MS).unref());
     }
   } finally {
     warming = false;
@@ -623,25 +664,32 @@ async function externalFromPage(url: string, recordId?: string): Promise<void> {
     }
   } else recordLinkResult(recordId, 'cancelled');
 }
+function formatAcceptLanguage(languages: string): string {
+  let header = acceptLanguageHeaders.get(languages);
+  if (!header) {
+    header = languages
+      .split(',')
+      .map((language, i) => (i ? language + ';q=' + Math.max(0.1, 1 - i * 0.1).toFixed(1) : language))
+      .join(',');
+    acceptLanguageHeaders.set(languages, header);
+  }
+  return header;
+}
 function configureSession(profileId: string): Session {
   const partition = partitionFor(profileId);
   const ses = session.fromPartition(partition);
   if (configuredSessions.has(partition)) return ses;
   if (desktopWorkspace)
     ses.webRequest.onBeforeSendHeaders({ urls: ['http://*/*', 'https://*/*'] }, (details, callback) => {
-      const profile = store.read().profiles.find((p) => p.id === profileId);
-      if (!profile || pendingProfiles.has(profileId)) {
+      const profile = store.profileHeaderMeta(profileId);
+      if (!profile.exists || pendingProfiles.has(profileId)) {
         callback({ cancel: true });
         return;
       }
       const languages =
         (details.webContentsId === undefined ? undefined : pageLanguages.get(details.webContentsId)) ||
         preferredLanguages(profile.language, app.getPreferredSystemLanguages());
-      const header = languages
-        .split(',')
-        .map((language, i) => (i ? language + ';q=' + Math.max(0.1, 1 - i * 0.1).toFixed(1) : language))
-        .join(',');
-      callback({ requestHeaders: { ...details.requestHeaders, 'Accept-Language': header } });
+      callback({ requestHeaders: { ...details.requestHeaders, 'Accept-Language': formatAcceptLanguage(languages) } });
     });
   configuredSessions.add(partition);
   permissionGrants.set(profileId, new Set());
@@ -785,14 +833,15 @@ async function prepareProfilePage(
   let timer: ReturnType<typeof setTimeout> | undefined;
   const setup = async () => {
     if (!bootstrap) await new Promise<void>((resolve) => setImmediate(resolve));
-    let metadata = nativeAgents.get(profile.id);
+    let metadata = windowsStartup ? windowsNativeAgent : nativeAgents.get(profile.id);
     if (bootstrap) {
       await contents.loadFile(path.join(__dirname, '../renderer/profile-empty.html'));
       if (!metadata) {
         metadata = await contents.executeJavaScript(
           `(async()=>{const data=navigator.userAgentData;if(!data)throw Error('原生浏览器标识不可用');return data.getHighEntropyValues(['architecture','bitness','model','platformVersion','uaFullVersion','fullVersionList','wow64']);})()`
         );
-        nativeAgents.set(profile.id, metadata!);
+        if (windowsStartup) windowsNativeAgent = metadata!;
+        else nativeAgents.set(profile.id, metadata!);
       }
     }
     if (!metadata) throw Error('账号环境尚未准备好，请从主标签页重新打开登录窗口。');
@@ -911,6 +960,10 @@ function ensureView(tab: Tab): WebContentsView {
   win!.contentView.addChildView(view);
   view.setBackgroundColor('#ffffff');
   const c = view.webContents;
+  let startupResume: Pick<PageResume, 'tabId' | 'capturedAt'> | undefined;
+  let successfulDocument: number | undefined;
+  let awaitingDocument: number | undefined;
+  if (windowsStartup) checkpointDocument(c);
   const prepared = desktopWorkspace ? prepareProfilePage(c, profileById(tab.profileId), true) : Promise.resolve();
   configureRemote(c, tab.profileId, prepared);
   const stillCurrent = () =>
@@ -934,12 +987,22 @@ function ensureView(tab: Tab): WebContentsView {
   };
   c.on('did-start-loading', () => update({ loading: true, error: undefined, crashed: false }));
   c.on('did-stop-loading', () => update({ loading: false }));
-  c.on('did-fail-load', (_e, code, description, _url, isMainFrame) => {
-    if (isMainFrame && code !== -3) update({ loading: false, error: `${description} (${code})` });
+  const keepStartupSnapshot = (url: string) => {
+    const snapshot = savedPages.get(tab.id);
+    if (windowsStartup && snapshot && stillCurrent() && snapshot.url === resumeURL(url, fixtureOrigin))
+      offlinePages.set(tab.id, snapshot);
+  };
+  c.on('did-fail-load', (_e, code, description, url, isMainFrame) => {
+    if (!isMainFrame || code === -3) return;
+    successfulDocument = undefined;
+    keepStartupSnapshot(url);
+    update({ loading: false, error: `${description} (${code})` });
   });
-  c.on('render-process-gone', (_e, details) =>
-    update({ loading: false, crashed: true, error: `网页进程已退出（${details.reason}），可重新加载。` })
-  );
+  c.on('render-process-gone', (_e, details) => {
+    successfulDocument = undefined;
+    keepStartupSnapshot(c.getURL());
+    update({ loading: false, crashed: true, error: `网页进程已退出（${details.reason}），可重新加载。` });
+  });
   c.on('page-title-updated', (_event, title) => {
     if (!stillKnown()) return;
     const nextTitle = title.replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 240);
@@ -966,18 +1029,65 @@ function ensureView(tab: Tab): WebContentsView {
     }
     update({ error: undefined });
   };
-  c.on('did-navigate', navigated);
+  c.on('did-navigate', (event, url, code) => {
+    if (windowsStartup) successfulDocument = code >= 200 && code < 300 ? checkpointDocument(c) : undefined;
+    navigated(event, url);
+    if (windowsStartup && code >= 400) {
+      keepStartupSnapshot(url);
+      if (offlinePages.has(tab.id)) update({ error: `HTTP ${code}` });
+    }
+  });
   c.on('did-navigate-in-page', navigated);
+  const revealLivePage = () => {
+    offlinePages.delete(tab.id);
+    layout();
+    publish();
+  };
+  const maybeRevealWindows = async () => {
+    const snapshot = offlinePages.get(tab.id);
+    if (!snapshot || c.isDestroyed()) return;
+    const epoch = checkpointDocument(c),
+      url = c.getURL();
+    const canReveal = () =>
+      !c.isDestroyed() &&
+      !c.isCrashed() &&
+      stillCurrent() &&
+      !reloadRecoveries.has(tab.id) &&
+      !status.get(tab.id)?.error &&
+      successfulDocument === epoch &&
+      checkpointDocument(c) === epoch &&
+      offlinePages.get(tab.id) === snapshot &&
+      c.getURL() === url &&
+      isAllowedURL(url, fixtureOrigin);
+    if (!canReveal() || awaitingDocument === epoch) return;
+    awaitingDocument = epoch;
+    try {
+      if (snapshot.url === resumeURL(url, fixtureOrigin)) {
+        if (!startupResume || !(await prepareLiveResume(c, startupResume))) return;
+        if (!restoringPages.has(tab.id) && !c.isDestroyed()) void finishResume(c, startupResume).catch(() => {});
+      }
+      if (!canReveal()) return;
+      revealLivePage();
+      if (tab.id === activeProfile().activeTabId && !overlayOpen && !panel && win?.isVisible()) c.focus();
+    } catch {
+      // A new navigation may destroy the renderer while its page is still becoming usable.
+    } finally {
+      if (awaitingDocument === epoch) awaitingDocument = undefined;
+    }
+  };
+  if (windowsStartup) c.on('dom-ready', () => void maybeRevealWindows());
   restoringPages.add(tab.id);
   const ready = prepared
     .then(async () => {
       if (!stillCurrent() || c.isDestroyed()) return;
+      let prefetched: PageResume | undefined;
       if (recovery) {
         try {
-          const record = await recovery.load(tab.profileId, tab.id, tab.url);
-          if (stillCurrent() && record?.page) {
-            savedPages.set(tab.id, record.page);
-            offlinePages.set(tab.id, record.page);
+          prefetched = await recovery.load(tab.profileId, tab.id, tab.url);
+          if (stillCurrent() && prefetched?.page) {
+            if (windowsStartup) startupResume = { tabId: prefetched.tabId, capturedAt: prefetched.capturedAt };
+            savedPages.set(tab.id, prefetched.page);
+            offlinePages.set(tab.id, prefetched.page);
             layout();
             publish();
           }
@@ -988,29 +1098,37 @@ function ensureView(tab: Tab): WebContentsView {
       if (!stillCurrent() || c.isDestroyed()) return;
       await c.loadURL(tab.url);
       if (!stillCurrent() || c.isDestroyed() || reloadRecoveries.has(tab.id)) return;
+      if (windowsStartup) {
+        if (successfulDocument !== checkpointDocument(c)) return;
+        void maybeRevealWindows();
+      }
       if (desktopWorkspace) {
         store.commit((s) => {
           const t = s.tabs.find((t) => t.id === tab.id);
           if (t) t.loaded = true;
         });
-        await restoreTab(tab, c, () => stillCurrent() && !reloadRecoveries.has(tab.id));
+        await restoreTab(
+          tab,
+          c,
+          () => stillCurrent() && !reloadRecoveries.has(tab.id),
+          windowsStartup ? prefetched : undefined
+        );
       }
-      if (stillCurrent() && !c.isDestroyed()) {
+      if (!windowsStartup && stillCurrent() && !c.isDestroyed()) {
         const usable = await c.executeJavaScript(
           `!!document.querySelector('[data-message-id],[data-message-author-role],#prompt-textarea,input[type="password"]')`
         );
-        if (usable || resumeURL(c.getURL(), fixtureOrigin) !== resumeURL(tab.url, fixtureOrigin)) {
-          offlinePages.delete(tab.id);
-          layout();
-          publish();
-        }
+        if (usable || resumeURL(c.getURL(), fixtureOrigin) !== resumeURL(tab.url, fixtureOrigin)) revealLivePage();
       }
     })
     .catch((error) => {
       if (!reloadRecoveries.has(tab.id)) update({ loading: false, error: error.message });
     })
     .finally(() => {
-      if (views.get(tab.id) === view && !reloadRecoveries.has(tab.id)) restoringPages.delete(tab.id);
+      if (views.get(tab.id) === view && !reloadRecoveries.has(tab.id)) {
+        restoringPages.delete(tab.id);
+        if (startupResume) void finishResume(c, startupResume).catch(() => {});
+      }
     });
   pageReady.set(tab.id, ready);
   layout();
@@ -1176,7 +1294,7 @@ async function forceReloadTab(id: string): Promise<void> {
   const finished = (): void => {
     void (async () => {
       try {
-        if (!current()) return;
+        if (!current() || (windowsStartup && status.get(id)?.error)) return;
         store.commit((s) => {
           const t = [...s.tabs, ...s.closedTabs].find((t) => t.id === id);
           if (t) t.loaded = true;
@@ -1931,7 +2049,7 @@ async function safeForIdleUpdate(): Promise<boolean> {
       .some((j) => ['preparing', 'opening', 'uploading', 'drafting', 'sending'].includes(j.status))
   )
     return false;
-  if (!views.size || store.read().tabs.some((t) => t.loaded && !views.has(t.id))) return false;
+  if (!views.size || (!windowsStartup && store.read().tabs.some((t) => t.loaded && !views.has(t.id)))) return false;
   for (const view of views.values()) if (!(await pageSafeForIdle(view.webContents, fixtureOrigin))) return false;
   return true;
 }
@@ -2494,8 +2612,12 @@ function createWindow(): void {
       win?.show();
       win?.focus();
     }
-    if (!recoveryAccess) startPages(!backgroundModePending);
-    else if (!backgroundModePending) {
+    if (!recoveryAccess) {
+      if (pagesStarted) {
+        layout();
+        if (!backgroundModePending && !overlayOpen && !panel) activeContents()?.focus();
+      } else startPages(!backgroundModePending);
+    } else if (!backgroundModePending) {
       if (recoveryAccess.status.phase === 'ready') startPages();
       else if (!recoveryAccess.needsConsent) void authorizeRecovery();
     }
@@ -2504,6 +2626,7 @@ function createWindow(): void {
     if (mode?.fullscreen) win?.setFullScreen(true);
   });
   void win.loadURL('app://shell/index.html').catch((error) => dialog.showErrorBox('界面加载失败', error.message));
+  if (windowsStartup && !recoveryAccess) startPages(false);
 }
 if (single) {
   app.on('second-instance', reopenWindow);
