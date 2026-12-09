@@ -2520,6 +2520,8 @@ function createWindow(): void {
     win.setMenuBarVisibility(false);
     win.on('query-session-end', () => updates?.sessionEnd?.());
   }
+  // Windows can assign the account title before the shell document finishes loading.
+  if (windowsStartup) win.on('page-title-updated', (event) => event.preventDefault());
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (event) => event.preventDefault());
   const refreshMenuBar = () => menuBar?.refresh();

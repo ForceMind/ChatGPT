@@ -55,7 +55,8 @@ test('Windows restores an encrypted read-only conversation offline, reconnects w
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
   if (!address || typeof address === 'string') throw Error('fixture');
-  const origin = 'http://127.0.0.1:' + address.port;
+  const origin = 'http://127.0.0.1:' + address.port,
+    conversation = origin + '/c/windows-offline-fixture';
   const launch = async () => {
     app = await electron.launch({
       args: [desktop],
@@ -91,7 +92,7 @@ test('Windows restores an encrypted read-only conversation offline, reconnects w
     await app!.evaluate(async ({ BrowserWindow }, url) => {
       const w = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL() === 'app://shell/index.html')!;
       await (w.contentView.children[0] as Electron.WebContentsView).webContents.loadURL(url);
-    }, origin + '/c/windows-offline-fixture');
+    }, conversation);
     await expect.poll(() => remote('window.fixtureReady')).toBe(true);
     await remote(
       'document.querySelector("textarea").value=' +
@@ -137,23 +138,17 @@ test('Windows restores an encrypted read-only conversation offline, reconnects w
     pendingContent!.end('<textarea id="prompt-textarea"></textarea>');
     await expect(shell.getByLabel('本地页面快照')).toHaveCount(0);
     expect(pendingImage!.writableEnded).toBe(false);
-    await app!.evaluate(({ BrowserWindow }) => {
-      const w = BrowserWindow.getAllWindows().find((win) => win.webContents.getURL() === 'app://shell/index.html')!;
-      const view = (w.contentView.children as Electron.WebContentsView[]).find((item) => item.getVisible())!;
-      view.webContents.focus();
-      view.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'A' });
-      view.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'A' });
-    });
-    const observePendingDocument = (code: string) =>
-      app!.evaluate(({ BrowserWindow }, code) => {
-        const w = BrowserWindow.getAllWindows().find((win) => win.webContents.getURL() === 'app://shell/index.html')!;
-        const view = (w.contentView.children as Electron.WebContentsView[]).find((item) => item.getVisible())!;
-        return view.webContents.mainFrame.executeJavaScript(code);
-      }, code);
-    await expect.poll(() => observePendingDocument('!!window.__profilesResume?.cancelled')).toBe(true);
-    await observePendingDocument('document.querySelector("textarea").value = "New user input"');
+    await expect.poll(() => app!.windows().some((page) => page.url() === conversation)).toBe(true);
+    const livePage = app!.windows().find((page) => page.url() === conversation)!,
+      composer = livePage.locator('#prompt-textarea'),
+      newDraft = 'New user input';
+    await expect.poll(() => livePage.evaluate<boolean>('Boolean(window.__profilesResume)')).toBe(true);
+    await composer.focus();
+    await livePage.keyboard.type(newDraft);
+    await expect.poll(() => livePage.evaluate<boolean>('Boolean(window.__profilesResume?.cancelled)')).toBe(true);
+    await expect(composer).toHaveValue(newDraft);
     pendingImage!.end();
-    await expect.poll(() => remote('document.querySelector("textarea")?.value')).toBe('New user input');
+    await expect.poll(() => remote('document.querySelector("textarea")?.value')).toBe(newDraft);
     await expect.poll(() => remote('!!window.__profilesResume')).toBe(false);
     expect(sends).toBe(0);
   } finally {
