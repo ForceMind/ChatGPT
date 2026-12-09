@@ -14,7 +14,7 @@
 | 2. 合成回归 | Windows 恢复、离线重连、跨账号切换、按需恢复和登录环境回归通过，报告资源测量范围 | Electron 44.9.1 的 6 项直接相关合成回归通过。4 账号、21 历史标签夹具启动 16 秒内采样峰值 3 视图、7 进程、617 MiB 工作集，首次可输入 309 ms。独立的 1、4、8 个长对话标签的 CPU 与工作集采样已完成，标签均保持加载 |
 | 3. 真实登录态 | 在明确获准的隔离目录确认首屏可输入、切换与恢复，记录去标识化耗时和资源 | 通过。复用已有登录的 1 个账号与 6 个标签，切回时沿用原网页实例，正常退出重开后恢复到同一账号、标签和网页 |
 | 4. 合入与 Windows 打包 | 已验收源码可回读，包来源与摘要一致，发布范围与批准内容一致 | 通过并已发布。Windows build 48275007335 验收源码 5f26835，29 项界面用例通过。8 个标签在 3 个账号下保活 330369 ms。EXE 与 ZIP 的公开下载和摘要已验证 |
-| 5. 接手与清理 | 文档、运行入口、验证结果已保存，临时工作树无未保存内容 | GitHub Release 已公开。准备同步并核对官网和 Windows 应用内更新 |
+| 5. 接手与清理 | 文档、运行入口、验证结果已保存，临时工作树无未保存内容 | 官网与 Windows 更新入口已回读，源码和接手记录已入库。验收证据保存在本地发布目录 |
 
 ## 接手
 
@@ -36,7 +36,9 @@
 
 - Windows 2026.12.9 的源码已合入 main。已校验 GitHub 上的安装包、免安装 ZIP 和 SHA-256 清单。
 - 构建与安装证据见 [Windows build 48275007335](https://github.com/ForceMind/ChatGPT/actions/runs/48275007335)，发布地址为 [Windows 2026.12.9](https://github.com/ForceMind/ChatGPT/releases/tag/v2026.12.9)。
-- 官网下载、里程碑与更新清单使用同一发布元数据，待部署后回读。
+- 官网提交 96a1f7b 已部署到 Cloudflare Pages，生产部署 ID 为 35ba8190-7e51-4756-b919-f60f90912fa4。已回读 [正式官网](https://chatgpt.xincreates.com/) 和 [部署直链](https://35ba8190.chatgpt-studio.pages.dev/)。下载地址和摘要均与发布文件匹配。
+- 已用桌面端同一解析器读取 [线上 Windows 更新清单](https://chatgpt.xincreates.com/updates/windows/alpha.yml)，确认从 2026.11.22 可发现 2026.12.9。
+- 合入后的 [Desktop CI 48278840041](https://github.com/ForceMind/ChatGPT/actions/runs/48278840041) 已通过。交接证据包含安装包、后台保活和线上回执。
 
 ## 项目记忆
 
