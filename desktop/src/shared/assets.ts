@@ -5,12 +5,22 @@ export type AssetSource = {
   kind: 'download' | 'import' | 'conversion';
   profileName?: string;
   tabId?: string;
+  answerId?: string;
   conversationURL?: string;
   title?: string;
   fromAssetId?: string;
   conversionFormat?: string;
 };
+export type Generation = {
+  key: string;
+  conversation: string;
+  folder: string;
+  createdAt: number;
+};
 export type AssetRecord = {
+  accountFolder?: string;
+  generation?: Generation;
+  cleared?: boolean;
   id: string;
   profileId: string;
   name: string;

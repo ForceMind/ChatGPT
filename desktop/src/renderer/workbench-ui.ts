@@ -15,11 +15,22 @@ import { handoffStages, handoffStageNames, handoffStatusNames, type HandoffJob }
 import type { HandoffRequest } from '../shared/workbench';
 import { conversionFormats } from '../shared/conversion-formats';
 
-const esc = (v: unknown) =>
-  String(v ?? '').replace(
-    /[&<>"']/g,
-    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!
-  );
+import {
+  esc,
+  extraFilters,
+  downloadTabs,
+  batches,
+  batchName,
+  conversationName,
+  category,
+  groupDetail,
+  groupList,
+  transfers,
+  transferDetail,
+  updateMeter,
+  meter
+} from './asset-views';
+import { running } from './download-state';
 const classes = (value: string) =>
   value
     .split(' ')
@@ -59,6 +70,7 @@ function message(error: unknown): string {
   );
 }
 type ViewOptions = {
+  windows: boolean;
   close: () => void;
   panel: (panel: WorkbenchPanel) => void;
   notice: (text: string) => void;
@@ -72,6 +84,136 @@ export class WorkbenchUI {
   private explicitSelection = false;
   private checked = new Set<string>();
   private filter = 'all';
+  private downloadTab = '全部';
+  private chat = '';
+  private group?: string;
+  private offTick?: () => void;
+  private get nav() {
+    return this.options.windows ? [filters[0], ...extraFilters, ...filters.slice(1)] : filters;
+  }
+  private get grouped() {
+    return this.filter === 'groups' || this.filter === 'conversations';
+  }
+  private get unclassified() {
+    return this.assets.filter(
+      (a) => !a.trashedAt && !a.generation && a.source.kind === 'download' && a.status === 'ready'
+    );
+  }
+  showDownloads() {
+    this.closeModal();
+    this.closeDetails();
+    this.changeCategory('downloads');
+  }
+  private changeCategory(id: string, asset?: AssetItem) {
+    this.filter = id;
+    this.checked.clear();
+    this.selected = asset?.id;
+    this.downloadTab = '全部';
+    this.query = '';
+    this.chat = asset?.generation?.conversation || '';
+    this.group = asset?.generation?.key;
+    this.$<HTMLInputElement>('#asset-search').value = '';
+    this.detailSignature = '';
+    this.renderAssets();
+    this.scheduleView();
+  }
+  private members(a: AssetItem) {
+    return this.assets.filter((x) => !x.trashedAt && x.generation && x.generation.key === a.generation?.key);
+  }
+  private classifyDialog(from?: AssetItem, to?: AssetItem) {
+    const available = from ? [from] : this.unclassified;
+    if (!available.length) {
+      this.notify('当前账号没有可归组的未分类文件');
+      return;
+    }
+    const targets = batches(this.assets).map((arr) => arr[0]);
+    this.modal(
+      '将文件归入生成批次',
+      '只移动当前账号选中的文件。同名文件会自动编号。',
+      `<label class="field-label">未分类 · ${esc(this.profile.name)}</label><select id="wb-move-from" class="field-select">${available.map((a) => `<option value="${a.id}">${esc(a.name)} · ${size(a.size)}</option>`).join('')}</select>
+    <label class="field-label">目标会话与批次</label><select class="field-select" id="wb-move-to">${targets.map((a) => `<option value="${a.id}" ${to?.generation?.key === a.generation?.key ? 'selected' : ''}>${esc(conversationName(a))} / ${esc(a.generation!.folder)}</option>`).join('')}<option value="">新建批次</option></select>
+    <input id="wb-move-name" class="field-select" placeholder="新批次名称" maxlength="48" aria-label="新批次名称"><p class="stage-notice" id="wb-move-path"></p>`,
+      '<button class="secondary" data-action="close-modal">取消</button><button class="primary" data-dl="move">确认移动 1 个文件</button>'
+    );
+    const target = this.$<HTMLSelectElement>('#move-to');
+    const update = () => {
+      this.$('#move-name').hidden = !!target.value;
+      const t = targets.find((a) => a.id === target.value);
+      this.$('#move-path').textContent = t
+        ? `移动到 ${t.accountFolder} / ${t.generation!.conversation} / ${t.generation!.folder}。归组后共 ${this.members(t).length + 1} 个文件。`
+        : '在该文件的来源会话下创建新批次。';
+    };
+    target.onchange = update;
+    update();
+  }
+  private async downloadClick(el: HTMLElement) {
+    const op = el.dataset.dl;
+    if (op === 'tab') {
+      this.downloadTab = el.dataset.tab!;
+      this.renderAssets();
+      return;
+    }
+    if (op === 'root') return this.api.act(this.profile.id, { type: 'download-root' });
+    if (op === 'move') {
+      const id = this.$<HTMLSelectElement>('#move-from').value,
+        profile = this.profile.id,
+        version = this.modalVersion;
+      const targetId = this.$<HTMLSelectElement>('#move-to').value;
+      const name = this.$<HTMLInputElement>('#move-name').value;
+      el.setAttribute('disabled', '');
+      try {
+        await this.act({ type: 'classify', id, targetId, name });
+        if (this.profile.id === profile && version === this.modalVersion) {
+          this.closeModal();
+          this.changeCategory(
+            'conversations',
+            this.assets.find((a) => a.id === id)
+          );
+        }
+      } finally {
+        el.removeAttribute('disabled');
+      }
+      return;
+    }
+    const a = this.assets.find((a) => a.id === el.dataset.id);
+    if (!a) return;
+    if (op === 'detail' || op === 'batch') {
+      this.selected = a.id;
+      this.group = op === 'batch' ? a.generation?.key : undefined;
+      this.renderAssets();
+      this.openDetails(this.root.querySelector<HTMLElement>(`[data-dl="${op}"][data-id="${a.id}"]`) || el);
+      return;
+    }
+    if (op === 'group') {
+      this.closeDetails();
+      this.changeCategory(a.generation ? 'conversations' : 'unclassified', a);
+      return;
+    }
+    if (op === 'add') {
+      this.classifyDialog(undefined, a);
+      return;
+    }
+    if (op === 'classify') {
+      this.classifyDialog(a);
+      return;
+    }
+    if (op === 'send') {
+      this.openTask(this.members(a), true);
+      return;
+    }
+    if (op === 'cancel' && !window.confirm('取消这项下载？已完成的文件将保留。')) return;
+    if (
+      op === 'pause' ||
+      op === 'resume' ||
+      op === 'cancel' ||
+      op === 'reveal' ||
+      op === 'source' ||
+      op === 'directory' ||
+      op === 'clear-download'
+    )
+      await this.act({ type: op, id: a.id });
+  }
+
   private query = '';
   private sort = 'recent';
   private layout = 'grid';
@@ -316,7 +458,10 @@ export class WorkbenchUI {
   };
   private restoreView(profile: Profile): void {
     const v = this.savedViews.get(profile.id) || profile.workspace?.workbench;
-    this.filter = v?.filter || 'all';
+    this.filter = this.nav.some((f) => f.id === v?.filter) ? v!.filter : 'all';
+    this.chat = '';
+    this.group = undefined;
+    this.downloadTab = '全部';
     this.query = v?.query || '';
     this.sort = v?.sort || 'recent';
     this.layout = v?.layout || 'grid';
@@ -390,6 +535,15 @@ export class WorkbenchUI {
       );
     });
     this.unsubscribeJobs = api.subscribeHandoffs(() => void this.refreshJobs());
+    if (options.windows)
+      this.offTick = api.onTransfer((a) => {
+        if (a.profileId !== this.profile.id) return;
+        const current = this.assets.find((x) => x.id === a.id);
+        if (current && running(current)) {
+          Object.assign(current, a);
+          updateMeter(this.root, a);
+        }
+      });
     this.unsubscribe = api.subscribe((id) => {
       if (id === this.profile.id) void this.reload();
     });
@@ -516,6 +670,12 @@ export class WorkbenchUI {
     if (filter === 'trash') return asset.trashedAt !== undefined;
     if (asset.trashedAt !== undefined) return false;
     if (filter === 'all') return true;
+    if (filter === 'downloads') return asset.source.kind === 'download' && !asset.cleared;
+    if (filter === 'recent') return Date.now() - asset.createdAt < 7 * 86400000;
+    if (filter === 'conversations' || filter === 'groups') return !!asset.generation;
+    if (filter === 'archives') return /\.(zip|rar|7z|gz|tar|bz2|xz)$/i.test(asset.fileName);
+    if (filter === 'unclassified')
+      return !asset.generation && asset.source.kind === 'download' && asset.status === 'ready';
     if (filter === 'favorite') return asset.favorite;
     if (filter === 'converted') return asset.source.kind === 'conversion';
     return asset.kind === filter;
@@ -525,7 +685,9 @@ export class WorkbenchUI {
       .filter(
         (a) =>
           this.matches(a) &&
-          `${a.name} ${a.tags.join(' ')} ${a.source.title || ''}`.toLowerCase().includes(this.query.toLowerCase())
+          `${a.name} ${a.generation?.folder || ''} ${a.generation?.conversation || ''} ${a.tags.join(' ')} ${a.source.title || ''}`
+            .toLowerCase()
+            .includes(this.query.toLowerCase())
       )
       .sort((a, b) =>
         this.sort === 'name'
@@ -547,32 +709,72 @@ export class WorkbenchUI {
     return `<article class="asset-card ${asset.id === this.selected ? 'selected' : ''} ${this.checked.has(asset.id) ? 'checked' : ''}" tabindex="0" role="button" data-asset="${asset.id}" data-status="${asset.status}" aria-label="查看 ${esc(asset.name)}"><button class="card-check" data-check="${asset.id}" aria-label="选择 ${esc(asset.name)}" aria-pressed="${this.checked.has(asset.id)}">${this.checked.has(asset.id) ? icon('check') : ''}</button><button class="card-star ${asset.favorite ? 'is-favorite' : ''}" data-favorite="${asset.id}" aria-label="${asset.favorite ? '取消收藏' : '收藏'} ${esc(asset.name)}">${icon('star')}</button><div class="asset-thumb">${this.thumb(asset)}${asset.source.fromAssetId ? '<span class="derived-marker">转换副本</span>' : ''}</div><div class="asset-card-info"><div class="asset-card-name">${esc(asset.name)}</div><div class="file-meta"><span class="type-label">${esc(asset.fileName.split('.').at(-1)?.toUpperCase())}</span><span>${size(asset.status === 'ready' ? asset.size : asset.receivedBytes)}</span><span class="file-time">${esc(asset.status === 'ready' ? new Date(asset.createdAt).toLocaleDateString('zh-CN') : statusName[asset.status])}</span></div></div></article>`;
   }
   private renderAssets(): void {
-    const visible = this.visible();
+    let visible = this.visible();
+    const downloads = this.filter === 'downloads';
+    if (downloads) {
+      visible = visible.filter((a) => this.downloadTab === '全部' || category(a) === this.downloadTab);
+    }
+    const conversations = new Map<string, string>();
+    if (this.grouped) {
+      for (const a of visible) if (a.generation) conversations.set(a.generation.conversation, conversationName(a));
+      if (this.filter === 'conversations') {
+        if (!conversations.has(this.chat))
+          this.chat =
+            visible.find((a) => a.id === this.selected)?.generation?.conversation ||
+            visible[0]?.generation?.conversation ||
+            '';
+        visible = visible.filter((a) => a.generation?.conversation === this.chat);
+      }
+      if (!visible.some((a) => a.generation?.key === this.group)) this.group = visible[0]?.generation?.key;
+    } else this.group = undefined;
     if (!visible.some((a) => a.id === this.selected)) {
       this.selected = visible[0]?.id;
       this.explicitSelection = false;
     }
     this.html(
       '#asset-navigation',
-      filters
+      this.nav
         .map(
           (f) =>
-            `<button class="nav-item ${this.filter === f.id ? 'active' : ''}" data-filter="${f.id}"><span class="inline-icon">${icon(f.icon)}</span>${f.name}<span>${this.assets.filter((a) => this.matches(a, f.id)).length}</span></button>`
+            `<button class="nav-item ${this.filter === f.id ? 'active' : ''}" data-filter="${f.id}"><span class="inline-icon">${icon(f.icon)}</span>${f.name}<span>${this.assets.filter((a) => this.matches(a, f.id) && (f.id !== 'downloads' || running(a))).length}</span></button>`
         )
         .join('')
     );
-    this.html('#asset-title', `${filters.find((f) => f.id === this.filter)!.name} <span>${visible.length}</span>`);
+    this.html('#asset-title', `${this.nav.find((f) => f.id === this.filter)!.name} <span>${visible.length}</span>`);
     this.html('.asset-main .breadcrumb', `${esc(this.profile.name)} <span>/</span> 资产`);
     this.html(
       '#asset-context',
       `<span class="source-scope"><span class="inline-icon">${icon('shield')}</span>仅显示${esc(this.profile.name)}的资产</span><p>本机保存 · 原件与转换副本分开</p>`
     );
+    this.root.classList.toggle('is-transfers', downloads);
+    this.root.classList.toggle('is-grouped', this.grouped);
+    if (downloads) {
+      this.html(
+        '#asset-context',
+        `<div class="transfer-tabs">${downloadTabs.map((t) => `<button data-dl="tab" data-tab="${t}" aria-pressed="${t === this.downloadTab}">${t}</button>`).join('')}</div><button data-dl="root" class="secondary">打开下载目录</button>`
+      );
+    }
+    if (this.filter === 'conversations') {
+      this.html(
+        '#asset-context',
+        `<select class="field-select" aria-label="切换会话" id="wb-chat-select">${[...conversations].map(([id, title]) => `<option value="${esc(id)}" ${id === this.chat ? 'selected' : ''}>${esc(title)} · ${esc(id.slice(-8))}</option>`).join('') || '<option>暂无会话</option>'}</select><strong>${batches(visible).length} 次生成 · ${visible.length} 个文件</strong>`
+      );
+      this.$<HTMLSelectElement>('#chat-select').onchange = (e) => {
+        this.chat = (e.target as HTMLSelectElement).value;
+        this.group = undefined;
+        this.renderAssets();
+      };
+    }
     this.$('#asset-grid').className = classes(`asset-grid ${this.layout === 'list' ? 'list-mode' : ''}`);
     this.html(
       '#asset-grid',
-      visible.length
-        ? visible.map((a) => this.card(a)).join('')
-        : `<div class="empty-state">${icon(this.query ? 'search' : 'folder')}<h3>${this.query ? '没有找到匹配的资产' : this.filter === 'trash' ? '回收站是空的' : '这里还没有资产'}</h3><p>${this.query ? '试试文件名、标签或来源对话。' : '在 App 中下载，或导入你已有的文件。'}</p><button class="secondary" data-action="${this.query ? 'clear-search' : 'import'}">${this.query ? '清除搜索' : '导入文件'}</button></div>`
+      downloads
+        ? transfers(visible, this.selected)
+        : this.grouped
+          ? groupList(visible, this.group, (a) => this.card(a), this.filter === 'conversations')
+          : visible.length
+            ? visible.map((a) => this.card(a)).join('')
+            : `<div class="empty-state">${icon(this.query ? 'search' : 'folder')}<h3>${this.query ? '没有找到匹配的资产' : this.filter === 'trash' ? '回收站是空的' : '这里还没有资产'}</h3><p>${this.query ? '试试文件名、标签或来源对话。' : '在 App 中下载，或导入你已有的文件。'}</p><button class="secondary" data-action="${this.query ? 'clear-search' : 'import'}">${this.query ? '清除搜索' : '导入文件'}</button></div>`
     );
     this.checked = new Set([...this.checked].filter((id) => visible.some((a) => a.id === id)));
     this.$('#selection-bar').hidden = !this.checked.size;
@@ -587,7 +789,18 @@ export class WorkbenchUI {
     this.root
       .querySelectorAll<HTMLElement>('[data-view]')
       .forEach((e) => e.classList.toggle('aw-active', e.dataset.view === this.layout));
-    this.renderDetail();
+    if (downloads || this.grouped) {
+      this.detailSignature = '';
+      const primary = this.grouped ? visible.find((a) => a.generation?.key === this.group) : this.current();
+      this.html(
+        '#asset-detail',
+        !primary
+          ? '<div class="empty-detail">选择记录查看详情</div>'
+          : downloads
+            ? transferDetail(primary, this.profile.name)
+            : groupDetail(this.members(primary), this.profile.name)
+      );
+    } else this.renderDetail();
   }
   private renderDetail(): void {
     const signature = JSON.stringify([this.profile.name, this.current()]);
@@ -606,7 +819,7 @@ export class WorkbenchUI {
       ready = asset.status === 'ready' && !asset.trashedAt;
     this.html(
       '#asset-detail',
-      `<div class="detail-topline"><span>文件详情</span><button class="icon-button" data-action="preview" aria-label="展开预览" ${ready ? '' : 'disabled'}>${icon('expand')}</button></div><div class="detail-preview" id="wb-detail-content" tabindex="0" role="button" data-action="preview" aria-label="预览 ${esc(asset.name)}">${this.thumb(asset)}</div><h3 class="detail-name">${esc(asset.name)}</h3><div class="detail-tags">${asset.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>${asset.trashedAt ? '<button class="primary" data-action="restore-current">恢复这个文件</button>' : `<div class="detail-primary-actions"><button class="primary" data-action="send-current" ${ready ? '' : 'disabled'}><span class="inline-icon">${icon('sparkles')}</span>交给 GPT</button><button class="secondary" data-action="convert-current" ${ready ? '' : 'disabled'}><span class="inline-icon">${icon('convert')}</span>转换格式</button></div>`}<div class="detail-properties"><div class="property-row"><span>状态</span><span>${esc(statusName[asset.status])}</span></div><div class="property-row"><span>格式</span><span>${esc(asset.mime)}</span></div><div class="property-row"><span>大小</span><span>${size(asset.status === 'ready' ? asset.size : asset.receivedBytes)}${asset.totalBytes && asset.status !== 'ready' ? ' / ' + size(asset.totalBytes) : ''}</span></div><div class="property-row"><span>所属账号</span><span>${esc(this.profile.name)}</span></div><div class="property-row"><span>来源</span><span>${asset.source.conversationURL ? `<button class="source-link" data-action="source">${esc(asset.source.title || 'ChatGPT 对话')} ↗</button>` : esc(asset.source.kind === 'import' ? '手动导入' : asset.source.title || '网页下载')}</span></div><div class="property-row"><span>添加时间</span><span>${new Date(asset.createdAt).toLocaleString('zh-CN')}</span></div>${parent ? `<div class="property-row"><span>原件</span><span><button class="source-link" data-parent="${parent.id}">${esc(parent.name)}</button></span></div>` : ''}</div>${asset.error ? `<p class="stage-notice">${esc(asset.error)}</p>` : ''}<div class="detail-section-title">整理标记<button data-action="edit-tags">编辑</button></div><div class="detail-tags">${asset.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join('') || '<span class="tag">尚未添加标签</span>'}</div>${['downloading', 'paused', 'interrupted'].includes(asset.status) ? `<div class="detail-small-actions"><button data-action="download-${asset.status === 'downloading' ? 'pause' : 'resume'}">${asset.status === 'downloading' ? '暂停' : '继续'}</button><button data-action="download-cancel">取消下载</button></div>` : ''}<div class="detail-small-actions"><button data-action="rename">${icon('edit')}重命名</button><button data-action="reveal">${icon('folder')}${navigator.platform.startsWith('Win') ? '在资源管理器显示' : '在访达显示'}</button><button data-action="trash-current">${icon('trash')}${asset.trashedAt ? '恢复' : '回收站'}</button></div><div class="detail-small-actions"><button data-action="export">${icon('download')}另存为</button></div>`
+      `<div class="detail-topline"><span>文件详情</span><button class="icon-button" data-action="preview" aria-label="展开预览" ${ready ? '' : 'disabled'}>${icon('expand')}</button></div><div class="detail-preview" id="wb-detail-content" tabindex="0" role="button" data-action="preview" aria-label="预览 ${esc(asset.name)}">${this.thumb(asset)}</div><h3 class="detail-name">${esc(asset.name)}</h3><div class="detail-tags">${asset.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>${asset.trashedAt ? '<button class="primary" data-action="restore-current">恢复这个文件</button>' : `<div class="detail-primary-actions"><button class="primary" data-action="send-current" ${ready ? '' : 'disabled'}><span class="inline-icon">${icon('sparkles')}</span>交给 GPT</button><button class="secondary" data-action="convert-current" ${ready ? '' : 'disabled'}><span class="inline-icon">${icon('convert')}</span>转换格式</button></div>`}<div class="detail-properties"><div class="property-row"><span>状态</span><span>${esc(statusName[asset.status])}</span></div><div class="property-row"><span>格式</span><span>${esc(asset.mime)}</span></div><div class="property-row"><span>大小</span><span>${size(asset.status === 'ready' ? asset.size : asset.receivedBytes)}${asset.totalBytes && asset.status !== 'ready' ? ' / ' + size(asset.totalBytes) : ''}</span></div><div class="property-row"><span>所属账号</span><span>${esc(this.profile.name)}</span></div><div class="property-row"><span>来源</span><span>${asset.source.conversationURL ? `<button class="source-link" data-action="source">${esc(asset.source.title || 'ChatGPT 对话')} ↗</button>` : esc(asset.source.kind === 'import' ? '手动导入' : asset.source.title || '网页下载')}</span></div><div class="property-row"><span>添加时间</span><span>${new Date(asset.createdAt).toLocaleString('zh-CN')}</span></div>${parent ? `<div class="property-row"><span>原件</span><span><button class="source-link" data-parent="${parent.id}">${esc(parent.name)}</button></span></div>` : ''}</div>${asset.error ? `<p class="stage-notice">${esc(asset.error)}</p>` : ''}<div class="detail-section-title">整理标记<button data-action="edit-tags">编辑</button></div><div class="detail-tags">${asset.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join('') || '<span class="tag">尚未添加标签</span>'}</div>${this.options.windows && this.filter === 'unclassified' ? `<button class="primary" data-dl="classify" data-id="${asset.id}">归入生成批次</button>` : ''}${this.options.windows && asset.active ? meter(asset) : ''}${(!this.options.windows || asset.active) && ['downloading', 'paused', 'interrupted'].includes(asset.status) ? `<div class="detail-small-actions"><button data-action="download-${asset.status === 'downloading' ? 'pause' : 'resume'}">${asset.status === 'downloading' ? '暂停' : '继续'}</button><button data-action="download-cancel">取消下载</button></div>` : ''}<div class="detail-small-actions"><button data-action="rename">${icon('edit')}重命名</button><button data-action="reveal">${icon('folder')}${navigator.platform.startsWith('Win') ? '在资源管理器显示' : '在访达显示'}</button><button data-action="trash-current">${icon('trash')}${asset.trashedAt ? '恢复' : '回收站'}</button></div><div class="detail-small-actions"><button data-action="export">${icon('download')}另存为</button></div>`
     );
     if (asset.source.kind === 'conversion' && asset.status === 'processing') {
       const cancel = document.createElement('button');
@@ -878,7 +1091,7 @@ export class WorkbenchUI {
     );
   }
   private taskFiles: AssetItem[] = [];
-  private openTask(files: AssetItem[]): void {
+  private openTask(files: AssetItem[], grouped = false): void {
     if (!this.catalog) {
       this.notify('能力库正在加载，请稍后重试');
       return;
@@ -899,15 +1112,43 @@ export class WorkbenchUI {
     const options = (items: (SkillDefinition | AgentSummary)[], id?: string) =>
       items.map((i) => `<option value="${i.id}" ${i.id === id ? 'selected' : ''}>${esc(i.name)}</option>`).join('');
     this.modal(
-      '交给 GPT',
-      '选择文件、任务、角色与目标账号。',
+      grouped ? '整组交给 GPT' : '交给 GPT',
+      grouped
+        ? `来源 · ${this.profile.name} / ${conversationName(files[0])} / ${batchName(files[0])}`
+        : '选择文件、任务、角色与目标账号。',
       `<div class="file-chips">${this.taskFiles.length ? this.taskFiles.map((a) => `<div class="file-chip">${icon(a.kind === 'image' ? 'image' : 'document')}${esc(a.name)}<small>${size(a.size)}</small></div>`).join('') : '<div class="file-chip">本次不附带文件</div>'}</div><div class="field-row"><div><label class="field-label">使用账号</label><select id="wb-task-account" class="field-select">${this.profiles.map((p) => `<option value="${p.id}" ${p.id === this.profile.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div><div><label class="field-label">输出语言</label><select id="wb-task-language" class="field-select"><option>简体中文</option><option>English</option><option>跟随文件语言</option></select></div></div><div id="wb-cross-account"></div><label class="field-label">处理任务 · Skill</label><select class="field-select" id="wb-task-skill"><option value="">不指定 Skill</option>${options(this.catalog.skills, this.taskSkill)}</select><label class="field-label">专业角色 · 选填</label><select class="field-select" id="wb-task-agent"><option value="">使用 ChatGPT 默认角色</option>${options(this.catalog.agents, this.taskAgent)}</select><label class="field-label">处理要求</label><textarea class="field-textarea" id="wb-task-instructions" placeholder="例如：保留风格，修复移动端排版，提供修改后的文件。"></textarea><div class="modal-note">${icon('shield')}<span>将在所选账号中新建对话、上传附件并发送一次。HTML、SVG 与代码文件会使用 .txt 附件名保留原始内容。发送不确定时不会自动重试。</span></div><div id="wb-prompt-preview"></div>`,
       '<button class="secondary" data-action="task-prompt">查看处理指令</button><button class="primary" data-action="start-handoff">新建对话并发送</button>'
     );
+    if (grouped) {
+      const chips = this.$('.file-chips');
+      chips.innerHTML = files
+        .map(
+          (a) =>
+            `<label class="aw-file-chip"><input type="checkbox" data-attach="${a.id}" ${a.status === 'ready' ? 'checked' : 'disabled'}>${esc(a.name)} <small>${a.status === 'ready' ? size(a.size) : esc(statusName[a.status]) + '，不随任务发送'}</small></label>`
+        )
+        .join('');
+      const summary = document.createElement('p');
+      chips.after(summary);
+      const select = () => {
+        this.taskFiles = files.filter((a) => chips.querySelector<HTMLInputElement>(`[data-attach="${a.id}"]`)?.checked);
+        summary.textContent =
+          '已选 ' +
+          this.taskFiles.length +
+          ' 个文件 · ' +
+          size(this.taskFiles.reduce((n, f) => n + f.size, 0)) +
+          '（最多 20 个）';
+        this.$<HTMLButtonElement>('[data-action="start-handoff"]').disabled =
+          !this.taskFiles.length || this.taskFiles.length > 20;
+        const consent = this.root.querySelector<HTMLInputElement>('#wb-cross-consent');
+        if (consent) consent.checked = false;
+      };
+      chips.onchange = select;
+      select();
+    }
     this.$<HTMLSelectElement>('#task-account').addEventListener('change', () => {
       this.html(
         '#cross-account',
-        this.$<HTMLSelectElement>('#task-account').value !== this.profile.id && this.taskFiles.length
+        this.$<HTMLSelectElement>('#task-account').value !== this.profile.id && (grouped || this.taskFiles.length)
           ? '<div class="cross-account-warning">文件将交给另一个账号处理。<label><input id="wb-cross-consent" type="checkbox">我确认使用所选账号处理这些文件</label></div>'
           : ''
       );
@@ -1128,6 +1369,8 @@ export class WorkbenchUI {
     if (this.assetMenu && !this.assetMenu.contains(event.target as Node)) this.closeAssetMenu();
     const element = event.target instanceof Element ? event.target : undefined;
     if (!element) return;
+    const dl = element.closest<HTMLElement>('[data-dl]');
+    if (dl) return this.downloadClick(dl);
     const job = element.closest<HTMLElement>('[data-job],[data-summary-job]');
     if (job) {
       this.showJob(job.dataset.job || job.dataset.summaryJob!);
@@ -1181,6 +1424,10 @@ export class WorkbenchUI {
     }
     const filter = element.closest<HTMLElement>('[data-filter]');
     if (filter) {
+      if (this.options.windows) {
+        this.changeCategory(filter.dataset.filter!);
+        return;
+      }
       this.filter = filter.dataset.filter!;
       this.checked.clear();
       this.renderAssets();
@@ -1319,6 +1566,7 @@ export class WorkbenchUI {
     }
     if (action.startsWith('download-')) {
       const asset = this.current();
+      if (this.options.windows && action === 'download-cancel' && !window.confirm('取消这项下载？')) return;
       if (asset) await this.act({ type: action.slice(9) as 'pause' | 'resume' | 'cancel', id: asset.id });
       return;
     }
@@ -1488,6 +1736,7 @@ export class WorkbenchUI {
     this.disposed = true;
     this.generation++;
     this.previewGeneration++;
+    this.offTick?.();
     this.unsubscribe();
     this.unsubscribeJobs();
     this.root.removeEventListener('click', this.click);

@@ -146,8 +146,8 @@ export class AssetRuntime {
     this.urls.set(key, result);
     return result;
   }
-  items(profileId: string): AssetItem[] {
-    return this.store.list(profileId).map((asset) => ({
+  items(profileId: string, rows = this.store.list(profileId)): AssetItem[] {
+    return rows.map((asset) => ({
       ...asset,
       ...(asset.status === 'ready' && !asset.trashedAt && asset.kind === 'image'
         ? { thumbnailURL: this.url(asset, 'raw') }

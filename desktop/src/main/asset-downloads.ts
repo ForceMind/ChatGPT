@@ -4,7 +4,8 @@ import { AssetStore } from './asset-store';
 
 export type AssetDownloadOptions = {
   profileAvailable: () => boolean;
-  source: (contents: WebContents, frame: WebFrameMain | null) => Omit<AssetSource, 'kind'>;
+  source: (contents: WebContents, frame: WebFrameMain | null, item: DownloadItem) => Omit<AssetSource, 'kind'>;
+  tick?: (asset: AssetRecord) => void;
   changed?: (asset: AssetRecord) => void;
   failed?: (error: Error) => void;
 };
@@ -53,7 +54,7 @@ export class AssetDownloads {
         this.profileId,
         item.getFilename(),
         item.getMimeType(),
-        { ...this.options.source(contents, frame), kind: 'download' },
+        { ...this.options.source(contents, frame, item), kind: 'download' },
         bytes(item.getTotalBytes())
       );
       item.setSavePath(this.store.pendingPath(this.profileId, reserved.id));
@@ -85,18 +86,18 @@ export class AssetDownloads {
       if (job.finishing || this.disposed) return;
       const now = Date.now();
       const next = state === 'interrupted' ? 'interrupted' : item.isPaused() ? 'paused' : 'downloading';
-      if (next === 'downloading' && now - job.lastUpdate < 800) return;
+      if (next === 'downloading' && now - job.lastUpdate < 400) return;
       job.lastUpdate = now;
       try {
-        this.changed(
-          this.store.progress(
-            this.profileId,
-            asset.id,
-            bytes(item.getReceivedBytes()),
-            bytes(item.getTotalBytes()),
-            next
-          )
+        const progress = this.store.progress(
+          this.profileId,
+          asset.id,
+          bytes(item.getReceivedBytes()),
+          bytes(item.getTotalBytes()),
+          next
         );
+        if (next === 'downloading' && this.options.tick) this.options.tick(progress);
+        else this.changed(progress);
       } catch (error) {
         this.report(error);
         item.cancel();
@@ -107,7 +108,9 @@ export class AssetDownloads {
       void (async () => {
         try {
           if (state === 'completed' && this.options.profileAvailable() && !this.disposed) {
-            this.changed(await this.store.complete(this.profileId, asset.id));
+            const completing = this.store.complete(this.profileId, asset.id);
+            this.changed(this.store.get(this.profileId, asset.id));
+            this.changed(await completing);
           } else {
             const cancelled = state === 'cancelled' || this.disposed || !this.options.profileAvailable();
             this.changed(
@@ -144,6 +147,16 @@ export class AssetDownloads {
     });
     this.changed(asset);
   };
+  describe(asset: AssetRecord) {
+    const job = this.jobs.get(asset.id);
+    if (!job || job.finishing) return asset;
+    return {
+      ...asset,
+      active: true,
+      speed: asset.status === 'downloading' ? bytes(job.item.getCurrentBytesPerSecond?.() ?? 0) : 0,
+      resumable: job.item.isPaused() || job.item.canResume()
+    };
+  }
   activeIds(): string[] {
     return [...this.jobs.keys()];
   }

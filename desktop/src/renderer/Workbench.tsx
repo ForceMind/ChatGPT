@@ -8,8 +8,12 @@ export function Workbench({
   state,
   close,
   panel,
-  notice
+  notice,
+  jump,
+  consumed
 }: {
+  jump?: string;
+  consumed: () => void;
   state: Snapshot;
   close: () => void;
   panel: (panel: WorkbenchPanel) => void;
@@ -29,6 +33,7 @@ export function Workbench({
       state.profiles,
       state.panel,
       {
+        windows: state.platform === 'win32',
         close: () => callbacks.current.close(),
         panel: (p) => callbacks.current.panel(p),
         notice: (text) => callbacks.current.notice(text),
@@ -59,5 +64,11 @@ export function Workbench({
     const profile = state.profiles.find((p) => p.id === state.activeProfileId)!;
     if (state.panel) controller.current?.update(profile, state.profiles, state.panel);
   }, [state.activeProfileId, profileSignature, state.panel]);
+  useEffect(() => {
+    if (jump && state.panel === 'assets') {
+      if (jump === state.activeProfileId) controller.current?.showDownloads();
+      consumed();
+    }
+  }, [jump, state.panel, state.activeProfileId, consumed]);
   return <div className="native-workbench" ref={root} aria-label="资产与能力工作台" />;
 }

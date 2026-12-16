@@ -25,6 +25,12 @@ const bridge: Bridge = {
     }
   },
   workbench: {
+    recentDownloads: (id) => ipcRenderer.invoke('assets:recent', id),
+    onTransfer: (handler) => {
+      const listener = (_event: unknown, item: import('../shared/workbench').AssetItem) => handler(item);
+      ipcRenderer.on('assets:transfer', listener);
+      return () => ipcRenderer.removeListener('assets:transfer', listener);
+    },
     assets: (profileId) => ipcRenderer.invoke('assets:snapshot', profileId),
     act: (profileId, action) => ipcRenderer.invoke('assets:action', profileId, action),
     importDropped: (profileId, files) => {

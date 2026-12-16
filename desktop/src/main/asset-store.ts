@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import {
   constants,
   closeSync,
+  linkSync,
   existsSync,
   fsyncSync,
   lstatSync,
@@ -19,7 +20,7 @@ import { open } from 'node:fs/promises';
 import path from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import type { AssetKind, AssetLibrary, AssetRecord, AssetSource, AssetStatus } from '../shared/assets';
+import type { AssetKind, AssetLibrary, AssetRecord, AssetSource, AssetStatus, Generation } from '../shared/assets';
 import { isChatURL } from './policy';
 
 const MAX_INDEX_BYTES = 32 * 1024 * 1024;
@@ -152,16 +153,75 @@ function normalizeSource(value: AssetSource): AssetSource {
     kind: value.kind,
     profileName: clean(value.profileName, 40),
     tabId: value.tabId,
+    answerId:
+      typeof value.answerId === 'string' && /^[a-zA-Z0-9_-]{1,120}$/.test(value.answerId) ? value.answerId : undefined,
     conversationURL: sourceURL(value.conversationURL),
     title: clean(value.title, 240),
     fromAssetId: value.fromAssetId,
     conversionFormat: clean(value.conversionFormat, 20)
   };
 }
+
+function part(s: string, limit: number) {
+  const result = safeAssetFilename(Array.from(s.replace(/[\\/]/g, '_')).slice(0, limit).join(''), 'win32').replace(
+    /^\.+/,
+    '_'
+  );
+  return result || '未命名';
+}
+function validFolder(v: unknown): v is string {
+  return safeStoredFilename(v) && v === safeAssetFilename(v, 'win32') && v.length <= 90;
+}
+function hash(value: string) {
+  return createHash('sha256').update(value).digest('hex');
+}
+function conversationId(source: AssetSource) {
+  return source.conversationURL && new URL(source.conversationURL).pathname.match(/\/c\/([\w-]+)\/?$/)?.[1];
+}
+function groupFor(asset: AssetRecord, existing: AssetRecord[], manual?: string): Generation | undefined {
+  const { profileId, source, createdAt } = asset;
+  const conversation = conversationId(source);
+  if (!manual && (!conversation || !source.answerId)) return;
+  const key = manual ? hash(randomUUID()) : hash([profileId, conversation, source.answerId].join('/'));
+  const same = existing.find((a) => a.profileId === profileId && a.generation?.key === key)?.generation;
+  if (same) return same;
+  const prior =
+    conversation &&
+    existing.find(
+      (a) => a.profileId === profileId && a.generation && conversationId(a.source) === conversation && a.source.answerId
+    )?.generation;
+  const d = new Date(createdAt);
+  const stamp = [d.getFullYear(), d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes()].map((i) =>
+    String(i).padStart(2, '0')
+  );
+  const title = source.title?.replace(/^(ChatGPT\s*[-–—]\s*)|(\s*[-–—]\s*ChatGPT)$/gi, '') || '未命名会话';
+  return {
+    key,
+    createdAt,
+    conversation: prior ? prior.conversation : part(title, 24) + ' · ' + hash(conversation || key).slice(0, 8),
+    folder:
+      stamp.slice(0, 3).join('-') +
+      ' ' +
+      stamp.slice(3).join('-') +
+      ' ' +
+      part(manual || path.parse(asset.fileName).name, 18) +
+      ' · ' +
+      key.slice(0, 8)
+  };
+}
+function folders(asset: AssetRecord): string[] {
+  if (!asset.accountFolder) return [asset.profileId, asset.id];
+  const g = asset.generation;
+  return g
+    ? [asset.accountFolder, g.conversation, g.folder, ...(asset.source.kind === 'conversion' ? ['转换'] : [])]
+    : [asset.accountFolder, '未分类'];
+}
 export function validateAssetLibrary(value: unknown): AssetLibrary {
   if (!object(value) || value.schema !== 1 || !Array.isArray(value.assets) || value.assets.length > MAX_ASSETS)
     return fail();
   const ids = new Map<string, AssetRecord>();
+  const locations = new Set<string>();
+  const batches = new Map<string, string>();
   const records = value.assets.map((raw: unknown): AssetRecord => {
     if (
       !object(raw) ||
@@ -198,7 +258,15 @@ export function validateAssetLibrary(value: unknown): AssetLibrary {
     if (raw.status === 'ready' && (!raw.sha256 || raw.receivedBytes !== raw.size || raw.totalBytes !== raw.size))
       return fail();
     const normalized = normalizeSource(raw.source as AssetSource);
-    for (const key of ['profileName', 'title', 'tabId', 'conversationURL', 'fromAssetId', 'conversionFormat'] as const)
+    for (const key of [
+      'profileName',
+      'title',
+      'tabId',
+      'answerId',
+      'conversationURL',
+      'fromAssetId',
+      'conversionFormat'
+    ] as const)
       if (raw.source[key] !== undefined && raw.source[key] !== normalized[key]) return fail();
     if (normalized.kind === 'conversion' && !normalized.fromAssetId) return fail();
     if (normalized.kind !== 'conversion' && normalized.fromAssetId) return fail();
@@ -222,6 +290,37 @@ export function validateAssetLibrary(value: unknown): AssetLibrary {
     if (raw.sha256 !== undefined) record.sha256 = raw.sha256 as string;
     if (raw.trashedAt !== undefined) record.trashedAt = raw.trashedAt as number;
     if (raw.error !== undefined) record.error = raw.error as string;
+
+    if (raw.cleared !== undefined) {
+      if (typeof raw.cleared !== 'boolean' || normalized.kind !== 'download') return fail();
+      record.cleared = raw.cleared;
+    }
+    if (raw.accountFolder !== undefined) {
+      if (!validFolder(raw.accountFolder) || !raw.accountFolder.endsWith(' · ' + record.profileId.slice(0, 12)))
+        return fail();
+      record.accountFolder = raw.accountFolder;
+    }
+    const g = raw.generation;
+    if (g !== undefined) {
+      if (
+        !record.accountFolder ||
+        !object(g) ||
+        !validFolder(g.conversation) ||
+        !validFolder(g.folder) ||
+        !number(g.createdAt) ||
+        typeof g.key !== 'string' ||
+        !/^[a-f0-9]{64}$/.test(g.key) ||
+        !g.folder.endsWith(' · ' + g.key.slice(0, 8))
+      )
+        return fail();
+      record.generation = { key: g.key, conversation: g.conversation, folder: g.folder, createdAt: g.createdAt };
+      const identity = [record.profileId, record.accountFolder, g.conversation, g.folder, g.createdAt].join('/');
+      if (batches.has(g.key) && batches.get(g.key) !== identity) return fail();
+      batches.set(g.key, identity);
+    }
+    const location = [...folders(record), record.fileName].join('/').toLowerCase();
+    if (locations.has(location)) return fail();
+    locations.add(location);
     ids.set(record.id, record);
     return record;
   });
@@ -265,7 +364,10 @@ export class AssetStore {
   readonly backupFile: string;
   readonly recoveryNotice?: string;
   private current: AssetLibrary;
-  constructor(dataDirectory: string) {
+  constructor(
+    dataDirectory: string,
+    private readonly grouped = process.platform === 'win32'
+  ) {
     if (!path.isAbsolute(dataDirectory)) throw new Error('资产数据目录必须为绝对路径');
     this.directory = path.join(dataDirectory, 'assets');
     mkdirSync(this.directory, { recursive: true, mode: 0o700 });
@@ -319,7 +421,7 @@ export class AssetStore {
   }
   list(profileId: string): AssetRecord[] {
     requireId(profileId);
-    return this.read().assets.filter((a) => a.profileId === profileId);
+    return structuredClone(this.current.assets.filter((a) => a.profileId === profileId));
   }
   get(profileId: string, assetId: string): AssetRecord {
     requireId(profileId);
@@ -354,8 +456,8 @@ export class AssetStore {
     let folder = this.filesDirectory;
     if (lstatSync(folder).isSymbolicLink() || realpathSync(folder) !== this.filesDirectory)
       throw new Error('资产文件目录已改变，请先恢复目录。');
-    for (const id of [asset.profileId, asset.id]) {
-      requireId(id);
+    for (const id of folders(asset)) {
+      if (!validFolder(id)) return fail();
       folder = path.join(folder, id);
       if (create && !existsSync(folder)) mkdirSync(folder, { mode: 0o700 });
       const stat = lstatSync(folder);
@@ -366,9 +468,107 @@ export class AssetStore {
   }
   private filePath(asset: AssetRecord, pending = false): string {
     if (!safeStoredFilename(asset.fileName)) return fail();
-    const result = path.join(this.folder(asset), pending ? `${asset.fileName}.part` : asset.fileName);
-    if (existsSync(result) && lstatSync(result).isSymbolicLink()) throw new Error('资产文件不能是符号链接');
+    const result = path.join(this.folder(asset), pending ? `.${asset.id}.part` : asset.fileName);
+    if (lstatSync(result, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error('资产文件不能是符号链接');
     return result;
+  }
+  private account(profileId: string, name?: string) {
+    return (
+      this.current.assets.find((a) => a.profileId === profileId && a.accountFolder)?.accountFolder ||
+      part(name || '账号', 18) + ' · ' + profileId.slice(0, 12)
+    );
+  }
+  recentDownloads(profileId: string) {
+    requireId(profileId);
+    const all = this.current.assets
+      .filter((a) => a.profileId === profileId && a.source.kind === 'download' && !a.trashedAt && !a.cleared)
+      .reverse();
+    const running = all.filter((a) => activeStatuses.has(a.status));
+    return structuredClone([...running, ...all.filter((a) => !activeStatuses.has(a.status)).slice(0, 5)]);
+  }
+  directoryFor(profileId: string, id: string) {
+    return this.folder(this.get(profileId, id));
+  }
+  downloadRoot(profileId: string, name: string) {
+    requireId(profileId);
+    const root = this.folder(
+      { profileId, id: randomUUID(), accountFolder: this.account(profileId, name) } as AssetRecord,
+      true
+    );
+    return path.dirname(root);
+  }
+  private allocate(asset: AssetRecord) {
+    const dir = this.folder(asset, true);
+    const names = new Set(
+      [
+        ...readdirSync(dir),
+        ...this.current.assets.filter((a) => folders(a).join('/') === folders(asset).join('/')).map((a) => a.fileName)
+      ].map((s) => s.toLowerCase())
+    );
+    const { name, ext } = path.parse(asset.fileName);
+    // Leave room for Electron's temporary suffix on Windows.
+    const limit = Math.max(32, 238 - dir.length);
+    for (let i = 1; i <= MAX_ASSETS + 1; i++) {
+      const suffix = (i === 1 ? '' : ' (' + i + ')') + (ext.length < 25 ? ext : '');
+      const chars = Array.from(name);
+      while (
+        chars.length &&
+        (chars.join('').length + suffix.length > limit || Buffer.byteLength(chars.join('') + suffix) > 180)
+      )
+        chars.pop();
+      const candidate = safeAssetFilename((chars.join('') || 'file') + suffix);
+      if (!names.has(candidate.toLowerCase()) && !lstatSync(path.join(dir, candidate), { throwIfNoEntry: false })) {
+        if (asset.name === asset.fileName) asset.name = candidate;
+        asset.fileName = candidate;
+        return;
+      }
+    }
+    throw Error('文件名冲突过多，请清理目标目录');
+  }
+  clearDownload(profileId: string, id: string) {
+    const a = this.get(profileId, id);
+    if (a.source.kind !== 'download' || activeStatuses.has(a.status)) throw Error('仅能清除已结束的下载记录');
+    this.patch(profileId, id, (item) => {
+      item.cleared = true;
+    });
+  }
+  async classify(
+    profileId: string,
+    id: string,
+    targetId: string | undefined,
+    name: string | undefined,
+    allowed: () => boolean
+  ) {
+    const original = await this.verifyFile(profileId, id);
+    const asset = this.get(profileId, id);
+    if (!this.grouped || asset.generation || asset.source.kind !== 'download' || !allowed())
+      throw Error('请重新选择当前账号未分类的下载');
+    if (targetId) {
+      const target = this.get(profileId, targetId);
+      if (target.trashedAt || !target.generation) throw Error('目标批次已变化');
+      asset.generation = target.generation;
+      asset.accountFolder = target.accountFolder;
+    } else {
+      if (typeof name !== 'string' || !label(name.trim(), 48)) throw Error('请填写批次名称');
+      asset.accountFolder = this.account(profileId, asset.source.profileName);
+      asset.generation = groupFor(asset, this.current.assets, name.trim());
+    }
+    this.allocate(asset);
+    const dest = this.filePath(asset);
+    // Publish a second name first. Failure cannot remove the original bytes.
+    linkSync(original, dest);
+    try {
+      this.patch(profileId, id, (a) => Object.assign(a, asset));
+    } catch (error) {
+      unlinkSync(dest);
+      throw error;
+    }
+    try {
+      atomicJSON(this.backupFile, this.current);
+      unlinkSync(original);
+    } catch {
+      throw Error('批次已保存，旧文件仍保留。请检查原目录。');
+    }
   }
   reserve(profileId: string, filename: string, mime: string, source: AssetSource, totalBytes = 0): AssetRecord {
     requireId(profileId);
@@ -399,7 +599,18 @@ export class AssetStore {
       favorite: false,
       source: cleanSource
     };
-    this.folder(asset, true);
+    if (this.grouped && cleanSource.kind === 'download') {
+      asset.accountFolder = this.account(profileId, cleanSource.profileName);
+      asset.generation = groupFor(asset, this.current.assets);
+    } else if (this.grouped && cleanSource.fromAssetId) {
+      const parent = this.get(profileId, cleanSource.fromAssetId);
+      if (parent.generation) {
+        asset.accountFolder = parent.accountFolder;
+        asset.generation = parent.generation;
+      }
+    }
+    if (asset.accountFolder) this.allocate(asset);
+    else this.folder(asset, true);
     const next = this.read();
     next.assets.push(asset);
     this.save(next);
@@ -420,6 +631,11 @@ export class AssetStore {
     const asset = this.get(profileId, assetId);
     if (!['downloading', 'paused', 'interrupted'].includes(asset.status)) return asset;
     if (!number(receivedBytes) || !number(totalBytes)) throw new Error('下载进度无效');
+    if (status === 'downloading' && asset.status === status) {
+      const live = this.current.assets.find((a) => a.id === assetId && a.profileId === profileId)!;
+      Object.assign(live, { receivedBytes, totalBytes, updatedAt: Date.now() });
+      return structuredClone(live);
+    }
     return this.patch(profileId, assetId, (a) => {
       a.receivedBytes = receivedBytes;
       a.totalBytes = totalBytes;
@@ -484,7 +700,10 @@ export class AssetStore {
       } finally {
         closeSync(fd);
       }
-      renameSync(pending, destination);
+      if (latest.accountFolder) {
+        linkSync(pending, destination);
+        unlinkSync(pending);
+      } else renameSync(pending, destination);
       return this.patch(profileId, assetId, (a) => {
         a.status = 'ready';
         a.size = digest.size;

@@ -762,11 +762,45 @@ function configureSession(profileId: string): Session {
   if (desktopWorkspace && assetStore) {
     const tracker = new AssetDownloads(ses, profileId, assetStore, {
       profileAvailable: () => !pendingProfiles.has(profileId) && store.read().profiles.some((p) => p.id === profileId),
-      source: (contents) => {
+      source: (contents, _frame, item) => {
         const p = profileById(profileId);
         const tab = [...views.entries()].find(([, view]) => view.webContents === contents);
-        return { profileName: p.name, tabId: tab?.[0], conversationURL: contents.getURL(), title: contents.getTitle() };
+        const url = contents.getURL();
+        const hints = answerHints.get(contents);
+        const matches =
+          hints?.filter(
+            (h) =>
+              h.page === url &&
+              Date.now() - h.time < 15000 &&
+              (item.getURLChain().includes(h.href) ||
+                item.getURL() === h.href ||
+                (h.name && h.name === item.getFilename()) ||
+                (h.button && item.getURL().startsWith('blob:') && Date.now() - h.time < 4000))
+          ) || [];
+        const matched = matches.length === 1 ? matches[0] : undefined;
+        if (matched)
+          answerHints.set(
+            contents,
+            hints!.filter((h) => h !== matched)
+          );
+        const conversationURL =
+          fixtureOrigin && url.startsWith(fixtureOrigin + '/')
+            ? url.replace(fixtureOrigin, 'https://chatgpt.com')
+            : url;
+        return {
+          profileName: p.name,
+          tabId: tab?.[0],
+          conversationURL,
+          title: contents.getTitle(),
+          answerId: matched?.id
+        };
       },
+      tick: windowsStartup
+        ? (asset) => {
+            if (win && !win.isDestroyed() && activeProfile().id === profileId)
+              win.webContents.send('assets:transfer', tracker.describe(asset));
+          }
+        : undefined,
       changed: (asset) => {
         assetsChanged(profileId);
         if (asset.status === 'ready')
@@ -952,14 +986,56 @@ function configureRemote(
     });
   });
 }
+const answerHints = new WeakMap<
+  WebContents,
+  { page: string; id: string; time: number; href: string; name: string; button: boolean }[]
+>();
 function ensureView(tab: Tab): WebContentsView {
   const existing = views.get(tab.id);
   if (existing && !existing.webContents.isDestroyed()) return existing;
-  const view = new WebContentsView({ webPreferences: secureWebPreferences(tab.profileId) });
+  const view = new WebContentsView({
+    webPreferences: {
+      ...secureWebPreferences(tab.profileId),
+      ...(windowsStartup ? { preload: path.join(__dirname, 'answer-preload.cjs') } : {})
+    }
+  });
   views.set(tab.id, view);
   win!.contentView.addChildView(view);
   view.setBackgroundColor('#ffffff');
   const c = view.webContents;
+  if (windowsStartup) {
+    c.on('ipc-message', (event, channel, id, href, name, button) => {
+      if (
+        channel !== 'asset:answer' ||
+        event.senderFrame !== c.mainFrame ||
+        typeof id !== 'string' ||
+        !/^[a-zA-Z0-9_-]{1,120}$/.test(id)
+      )
+        return;
+      const page = c.getURL();
+      if (
+        !(isChatURL(page) || (fixtureOrigin && page.startsWith(fixtureOrigin + '/'))) ||
+        !/\/c\/[\w-]+\/?$/.test(new URL(page).pathname)
+      )
+        return;
+      const time = Date.now();
+      const prev = (answerHints.get(c) || []).filter(
+        (h) => time - h.time < 15000 && !(h.id === id && h.href === (href || ''))
+      );
+      answerHints.set(c, [
+        ...prev.slice(-7),
+        {
+          id,
+          page,
+          time,
+          href: typeof href === 'string' ? href : '',
+          name: typeof name === 'string' ? name : '',
+          button: button === true
+        }
+      ]);
+    });
+    c.on('did-navigate', () => answerHints.delete(c));
+  }
   let startupResume: Pick<PageResume, 'tabId' | 'capturedAt'> | undefined;
   let successfulDocument: number | undefined;
   let awaitingDocument: number | undefined;
@@ -1983,9 +2059,33 @@ function installIPC(): void {
       },
       downloads: (id) => assetDownloads.get(id),
       changed: assetsChanged,
-      openChat: (id, url) => {
+      openChat: (id, url, answerId) => {
         panel = undefined;
         createTab(id, url);
+        if (answerId && windowsStartup) {
+          const contents = views.get(activeProfile().activeTabId)?.webContents;
+          contents?.once('did-finish-load', () => {
+            if (
+              contents.isDestroyed() ||
+              !isChatURL(contents.getURL()) ||
+              new URL(contents.getURL()).pathname !== new URL(url).pathname
+            )
+              return;
+            void contents
+              .executeJavaScriptInIsolatedWorld(991, [
+                {
+                  code: `(async()=>{const path=location.pathname;for(let i=0;i<30&&path===location.pathname;i++){
+             const el=document.querySelector('[data-message-id="'+CSS.escape(${JSON.stringify(answerId)})+'"]');
+             if(el){el.scrollIntoView({block:'center'});return true}await new Promise(r=>setTimeout(r,300))
+            }return false})()`
+                }
+              ])
+              .then((ok) => {
+                if (!ok && activeProfile().id === id) notice('已打开来源会话，未找到原始回答。');
+              })
+              .catch(() => {});
+          });
+        }
       },
       favoriteCapability: (id, favorite) => {
         if (!capabilityCatalog) throw new Error(capabilityError || '能力库暂不可用');

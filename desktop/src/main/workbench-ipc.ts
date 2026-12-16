@@ -24,7 +24,7 @@ export type WorkbenchHost = {
   catalog: () => CapabilityCatalog;
   downloads: (profileId: string) => AssetDownloads | undefined;
   changed: (profileId: string) => void;
-  openChat: (profileId: string, url: string) => void;
+  openChat: (profileId: string, url: string, answerId?: string) => void;
   favoriteCapability: (id: string, favorite: boolean) => void;
   conversions: () => AssetConversions;
 };
@@ -58,9 +58,21 @@ export function installWorkbenchIPC(host: WorkbenchHost): void {
         `${failures.length} 个文件未能导入：${failures.slice(0, 3).join('、')}。原文件未修改，请查看资产状态。`
       );
   };
+  ipcMain.handle('assets:recent', (event, profileId: string) => {
+    access(event, profileId);
+    const tracker = host.downloads(profileId);
+    return host
+      .runtime()
+      .items(profileId, host.store().recentDownloads(profileId))
+      .map((a) => tracker?.describe(a) ?? a);
+  });
   ipcMain.handle('assets:snapshot', (event, profileId: unknown) => {
     access(event, profileId);
-    return host.runtime().items(profileId as string);
+    const tracker = host.downloads(profileId as string);
+    return host
+      .runtime()
+      .items(profileId as string)
+      .map((a) => tracker?.describe(a) ?? a);
   });
   ipcMain.handle('assets:preview', async (event, profileId: unknown, id: unknown, options: unknown) => {
     access(event, profileId);
@@ -93,6 +105,7 @@ export function installWorkbenchIPC(host: WorkbenchHost): void {
   });
   ipcMain.handle('assets:action', async (event, profileId: unknown, value: unknown) => {
     access(event, profileId);
+    if (typeof profileId !== 'string') throw Error('账号无效');
     if (!record(value) || typeof value.type !== 'string') throw new Error('无效资产操作');
     const action = value as AssetAction;
     const id = 'id' in action && typeof action.id === 'string' ? action.id : '';
@@ -106,6 +119,31 @@ export function installWorkbenchIPC(host: WorkbenchHost): void {
     const profile = host.currentProfile(),
       store = host.store();
     switch (action.type) {
+      case 'classify':
+        if (process.platform !== 'win32') throw Error('当前平台不支持归组');
+        await store.classify(
+          profile.id,
+          id,
+          action.targetId,
+          action.name,
+          () => host.currentProfile().id === profile.id
+        );
+        host.runtime().revoke(profile.id);
+        break;
+      case 'directory':
+      case 'download-root': {
+        const folder =
+          action.type === 'directory'
+            ? store.directoryFor(profile.id, id)
+            : store.downloadRoot(profile.id, profile.name);
+        const error = await shell.openPath(folder);
+        if (error) throw Error(error);
+        return;
+      }
+      case 'clear-download':
+        if (host.downloads(profile.id)?.activeIds().includes(id)) throw Error('请先结束下载');
+        store.clearDownload(profile.id, id);
+        break;
       case 'import': {
         const win = host.window();
         if (!win) throw new Error('窗口已关闭');
@@ -210,7 +248,7 @@ export function installWorkbenchIPC(host: WorkbenchHost): void {
       case 'source': {
         const asset = store.get(profile.id, id);
         if (!asset.source.conversationURL) throw new Error('此资产没有可打开的 ChatGPT 来源对话');
-        host.openChat(profile.id, asset.source.conversationURL);
+        host.openChat(profile.id, asset.source.conversationURL, asset.source.answerId);
         break;
       }
       default:

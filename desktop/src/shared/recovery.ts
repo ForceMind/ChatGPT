@@ -73,7 +73,22 @@ export function validWorkspace(v: unknown): v is WorkspaceState {
   )
     return false;
   return (
-    ['all', 'image', 'web', 'document', 'data', 'favorite', 'converted', 'trash'].includes(w.filter as string) &&
+    [
+      'all',
+      'image',
+      'web',
+      'document',
+      'data',
+      'favorite',
+      'converted',
+      'trash',
+      'downloads',
+      'recent',
+      'conversations',
+      'groups',
+      'archives',
+      'unclassified'
+    ].includes(w.filter as string) &&
     label(w.query, 300) &&
     ['recent', 'name', 'size'].includes(w.sort as string) &&
     ['grid', 'list'].includes(w.layout as string) &&

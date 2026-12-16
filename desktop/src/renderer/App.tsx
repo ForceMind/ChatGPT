@@ -9,6 +9,7 @@ import {
   type FormEvent,
   type CSSProperties
 } from 'react';
+import { DownloadMenu } from './DownloadMenu';
 import { createRoot } from 'react-dom/client';
 import {
   COLORS,
@@ -85,6 +86,8 @@ function App() {
   const [fatal, setFatal] = useState('');
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
   const [editor, setEditor] = useState<Editor>();
+  const [downloads, setDownloads] = useState(false);
+  const [jump, setJump] = useState<string>();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef(false);
   const menuRequest = useRef(0);
@@ -178,20 +181,24 @@ function App() {
     setMenuOpen(false);
     await send({ type: 'overlay', open: false });
   }, [send]);
-  const toggleAccounts = useCallback(async () => {
-    if (menuRef.current) {
-      await closeAccounts();
-      return;
-    }
-    const request = ++menuRequest.current;
-    menuRef.current = true;
-    const ok = await send({ type: 'overlay', open: true });
-    if (request !== menuRequest.current) return;
-    if (ok) {
-      setEditor(undefined);
-      setMenuOpen(true);
-    } else menuRef.current = false;
-  }, [send, closeAccounts]);
+  const toggleAccounts = useCallback(
+    async (download = false) => {
+      if (menuRef.current) {
+        await closeAccounts();
+        return;
+      }
+      const request = ++menuRequest.current;
+      menuRef.current = true;
+      const ok = await send({ type: 'overlay', open: true });
+      if (request !== menuRequest.current) return;
+      if (ok) {
+        setEditor(undefined);
+        setDownloads(download);
+        setMenuOpen(true);
+      } else menuRef.current = false;
+    },
+    [send, closeAccounts]
+  );
   useEffect(() => {
     const transition = state?.overlayTransition;
     if (!transition || transition.phase === 'visible') return;
@@ -511,10 +518,28 @@ function App() {
             </button>
           </>
         )}
+        {state.platform === 'win32' && !state.recoveryAccess?.blocking && (
+          <DownloadMenu
+            key={profile.id}
+            profile={profile.id}
+            open={menuOpen && downloads}
+            toggle={() => void toggleAccounts(true)}
+            close={() => void closeAccounts()}
+            notice={showToast}
+            manage={() => {
+              void (async () => {
+                await closeAccounts();
+                if (current.current?.activeProfileId !== profile.id) return;
+                setJump(profile.id);
+                if (!(await send({ type: 'panel', panel: 'assets' }))) setJump(undefined);
+              })();
+            }}
+          />
+        )}
         {desktopWorkspaceEnabled(state.platform) && (
           <UpdateStatusButton
             status={state.update}
-            expanded={menuOpen}
+            expanded={menuOpen && !downloads}
             disabled={busy}
             onClick={() => void toggleAccounts()}
           />
@@ -524,7 +549,7 @@ function App() {
           className="current-account"
           aria-label="切换账号"
           aria-haspopup="menu"
-          aria-expanded={menuOpen}
+          aria-expanded={menuOpen && !downloads}
           disabled={busy}
           onClick={() => void toggleAccounts()}
           title={profile.name + (profile.email ? ' · ' + profile.email : '')}
@@ -632,6 +657,8 @@ function App() {
           }
         >
           <Workbench
+            jump={jump}
+            consumed={() => setJump(undefined)}
             state={state}
             close={() => void send({ type: 'panel' })}
             panel={(panel) => void send({ type: 'panel', panel })}
@@ -654,7 +681,7 @@ function App() {
           </button>
         </div>
       )}
-      {menuOpen && (
+      {menuOpen && !downloads && (
         <div
           className="menu-backdrop"
           onClick={(e) => {

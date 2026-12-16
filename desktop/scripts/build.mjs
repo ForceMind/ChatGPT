@@ -12,6 +12,7 @@ await bundle({
   entryPoints: [
     path.join(root, 'src/main/main.ts'),
     path.join(root, 'src/main/preload.ts'),
+    path.join(root, 'src/main/answer-preload.ts'),
     path.join(root, 'src/main/update-notice-preload.ts'),
     path.join(root, 'src/main/windows-update-manager.ts'),
     path.join(root, 'src/main/windows-update-platform.ts')

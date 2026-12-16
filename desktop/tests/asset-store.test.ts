@@ -236,3 +236,80 @@ test('Windows download and upload filenames cannot become device paths or altern
   assert.equal(safeAssetFilename('notes: draft.txt', 'darwin'), 'notes: draft.txt');
   assert.ok(Buffer.byteLength(safeAssetFilename('CON.' + '图'.repeat(200), 'win32')) <= 180);
 });
+
+test('Windows groups downloads by answer, not title, time, or name; collisions survive restart', async (t) => {
+  const { root, profile, other } = fixture(t);
+  const library = new AssetStore(root, true);
+  const source = {
+    kind: 'download' as const,
+    profileName: '工作账号',
+    title: '网站设计',
+    conversationURL: 'https://chatgpt.com/c/demo',
+    answerId: 'reply-one'
+  };
+  const reserve = (id: string, s = source) => library.reserve(id, '页面.png', 'image/png', s);
+  const a = reserve(profile),
+    b = reserve(profile, { ...source, title: '另一个标题' }),
+    c = reserve(profile, { ...source, answerId: 'reply-two' }),
+    d = reserve(other),
+    e = reserve(profile, { ...source, conversationURL: 'https://chatgpt.com/c/different' });
+  assert.ok(a.generation);
+  assert.equal(a.generation.key, b.generation?.key);
+  assert.equal(a.generation.conversation, c.generation?.conversation);
+  for (const x of [c, d, e]) assert.notEqual(a.generation.key, x.generation?.key);
+  assert.equal(b.fileName, '页面 (2).png');
+  for (const r of [a, b, c, d, e]) writeFileSync(library.pendingPath(r.profileId, r.id), r.id);
+  await Promise.all([a, b, c, d, e].map((r) => library.complete(r.profileId, r.id)));
+  const loaded = new AssetStore(root, true);
+  const dir = loaded.directoryFor(profile, a.id);
+  assert.equal(loaded.directoryFor(profile, b.id), dir);
+  for (const r of [c, d, e]) assert.notEqual(loaded.directoryFor(r.profileId, r.id), dir);
+  assert.deepEqual(readdirSync(dir).sort(), ['页面 (2).png', '页面.png'].sort());
+  loaded.clearDownload(profile, b.id);
+  assert.ok(!loaded.recentDownloads(profile).some((x) => x.id === b.id));
+  assert.equal(readFileSync(loaded.resolveFile(profile, b.id), 'utf8'), b.id);
+  const bad = loaded.read();
+  bad.assets[0].generation!.conversation = '..';
+  assert.throws(() => validateAssetLibrary(bad), /索引/);
+});
+test('legacy paths stay intact until confirmed, manual grouping validates ownership and keeps both copies on name conflicts', async (t) => {
+  const { root, profile, other } = fixture(t);
+  const old = new AssetStore(root, false);
+  const save = async (p: string) => {
+    const a = old.reserve(p, 'notes.txt', 'text/plain', { kind: 'download' });
+    writeFileSync(old.pendingPath(p, a.id), a.id);
+    return old.complete(p, a.id);
+  };
+  const a = await save(profile),
+    b = await save(profile),
+    c = await save(other);
+  const before = old.resolveFile(profile, b.id);
+  const next = new AssetStore(root, true);
+  assert.equal(next.resolveFile(profile, b.id), before);
+  await next.classify(profile, a.id, undefined, '报告', () => true);
+  await next.classify(other, c.id, undefined, '报告', () => true);
+  await assert.rejects(next.classify(profile, b.id, c.id, undefined, () => true));
+  await assert.rejects(next.classify(profile, b.id, a.id, undefined, () => false));
+  assert.ok(existsSync(before));
+  await next.classify(profile, b.id, a.id, undefined, () => true);
+  const loaded = new AssetStore(root, true);
+  assert.equal(loaded.directoryFor(profile, b.id), loaded.directoryFor(profile, a.id));
+  assert.equal(readFileSync(loaded.resolveFile(profile, b.id), 'utf8'), b.id);
+  assert.equal(readFileSync(loaded.resolveFile(profile, a.id), 'utf8'), a.id);
+  assert.ok(!existsSync(before));
+});
+test('download ticks are in memory; pause is a durable checkpoint; unverified answers stay unclassified', (t) => {
+  const { root, profile } = fixture(t);
+  const library = new AssetStore(root, true);
+  const a = library.reserve(profile, 'a.zip', 'application/zip', { kind: 'download', answerId: 'abc' });
+  assert.equal(a.generation, undefined);
+  assert.equal(path.basename(library.directoryFor(profile, a.id)), '未分类');
+  const before = readFileSync(library.indexFile, 'utf8');
+  library.progress(profile, a.id, 123, 0, 'downloading');
+  assert.equal(readFileSync(library.indexFile, 'utf8'), before);
+  assert.equal(library.recentDownloads(profile)[0].receivedBytes, 123);
+  library.progress(profile, a.id, 127, 0, 'paused');
+  const reopened = new AssetStore(root, true).get(profile, a.id);
+  assert.equal(reopened.status, 'interrupted');
+  assert.equal(reopened.receivedBytes, 127);
+});

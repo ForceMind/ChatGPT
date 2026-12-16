@@ -203,3 +203,110 @@ test('desktop real download, account-scoped assets, safe HTML and full capabilit
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('Windows download popover, answer folders, selection and manual assignment use a disposable account', async () => {
+  test.skip(process.platform !== 'win32');
+  const data = mkdtempSync(path.join(os.tmpdir(), 'studio-asset-flow-'));
+  let app: ElectronApplication | undefined;
+  let finishTransfer: (() => void) | undefined;
+  const server = createServer((req, res) => {
+    if (req.url === '/archive') {
+      res.writeHead(200, {
+        'Content-Type': 'application/octet-stream',
+        'Content-Disposition': 'attachment; filename="bundle.zip"',
+        'Content-Length': '32768'
+      });
+      res.write(Buffer.alloc(16384, 65));
+      finishTransfer = () => res.end(Buffer.alloc(16384, 66));
+      return;
+    }
+    if (req.url === '/plain' || req.url === '/other') {
+      res.writeHead(200, {
+        'Content-Disposition': 'attachment; filename="' + (req.url === '/plain' ? 'notes' : 'other') + '.txt"',
+        'Content-Type': 'text/plain'
+      });
+      res.end('fixture');
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end(`<title>测试会话</title><script>history.replaceState(null,'','/c/local-demo')</script>
+  <article data-message-id="answer-test" data-message-author-role="assistant">
+  <a href="/archive" download>bundle.zip</a>
+  <a href="/plain" download>notes.txt</a>
+  </article><a href="/other" download>other.txt</a>`);
+  });
+  try {
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const addr = server.address();
+    if (!addr || typeof addr === 'string') throw Error('no fixture server');
+    const origin = 'http://127.0.0.1:' + addr.port;
+    app = await electron.launch({
+      args: [desktop],
+      env: { ...process.env, PROFILES_E2E: '1', PROFILES_TEST_DATA: data, PROFILES_FIXTURE_ORIGIN: origin }
+    });
+    const shell = await shellWindow(app, { width: 1420, height: 860 });
+    await expect(shell.locator('.dl-trigger')).toBeVisible();
+    const click = async (index: number) =>
+      app!.evaluate(async ({ BrowserWindow }, index) => {
+        const win = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL() === 'app://shell/index.html')!;
+        const view = (win.contentView.children[0] as Electron.WebContentsView).webContents;
+        view.focus();
+        const point = await view.executeJavaScript(
+          `(()=>{const a=document.links[${index}].getBoundingClientRect();return {x:Math.round(a.left+4),y:Math.round(a.top+6)}})()`
+        );
+        for (const type of ['mouseDown', 'mouseUp'] as const)
+          view.sendInputEvent({ type, button: 'left', clickCount: 1, ...point });
+      }, index);
+    await expect
+      .poll(() =>
+        app!.evaluate(({ webContents }) =>
+          webContents.getAllWebContents().some((w) => w.getURL().endsWith('/c/local-demo') && !w.isLoading())
+        )
+      )
+      .toBe(true);
+    const assets = () =>
+      shell.evaluate(async () => window.profiles.workbench.assets((await window.profiles.snapshot()).activeProfileId));
+    await click(0);
+    await expect.poll(async () => (await assets()).length).toBe(1);
+    await shell.locator('.dl-trigger').click();
+    await expect(shell.locator('.dl-entry progress')).toBeVisible();
+    await shell.getByRole('button', { name: '暂停下载', exact: true }).click();
+    await expect(shell.locator('.dl-entry')).toContainText('已暂停');
+    await shell.getByRole('button', { name: '继续下载', exact: true }).click();
+    finishTransfer!();
+    await expect(shell.locator('.dl-entry')).toContainText('已完成');
+    await shell.keyboard.press('Escape');
+    await expect(shell.locator('.dl-flyout')).toHaveCount(0);
+    await click(1);
+    await expect.poll(async () => (await assets()).filter((a) => a.status === 'ready').length).toBe(2);
+    await click(2);
+    await expect.poll(async () => (await assets()).filter((a) => a.status === 'ready').length).toBe(3);
+    const list = await assets();
+    expect(list[0].source.answerId).toBe('answer-test');
+    expect(list[0].generation?.key).toBeTruthy();
+    expect(list[1].generation?.key).toBe(list[0].generation?.key);
+    expect(list[2].generation).toBeUndefined();
+    await shell.locator('.dl-trigger').click();
+    await shell.locator('.dl-manage').click();
+    await expect(shell.locator('.aw-transfer')).toHaveCount(3);
+    await shell.locator('[data-filter="conversations"]').click();
+    await expect(shell.locator('.aw-batch [data-asset]')).toHaveCount(2);
+    await shell.locator('[data-dl="send"]').click();
+    await expect(shell.locator('[data-attach]:checked')).toHaveCount(2);
+    await shell.locator('[data-attach]').first().uncheck();
+    await expect(shell.locator('[data-attach]:checked')).toHaveCount(1);
+    await shell.locator('.aw-modal-footer [data-action="close-modal"]').click();
+    await shell.locator('[data-dl="add"]').click();
+    await shell.locator('[data-dl="move"]').click();
+    await expect(shell.locator('.aw-batch [data-asset]')).toHaveCount(3);
+    const store = new AssetStore(data);
+    expect(new Set(list.map((a) => store.directoryFor(a.profileId, a.id))).size).toBe(1);
+    expect(readFileSync(store.resolveFile(list[0].profileId, list[0].id)).length).toBe(32768);
+  } finally {
+    finishTransfer?.();
+    await app?.close().catch(() => {});
+    server.closeAllConnections();
+    await new Promise<void>((r) => server.close(() => r()));
+    rmSync(data, { recursive: true, force: true });
+  }
+});

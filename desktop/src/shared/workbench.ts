@@ -3,7 +3,7 @@ import type { AssetRecord } from './assets';
 import type { CapabilitySnapshot, TaskPromptOptions } from './capabilities';
 
 export type WorkbenchPanel = 'assets' | 'skills' | 'agents';
-export type AssetItem = AssetRecord & { thumbnailURL?: string };
+export type AssetItem = AssetRecord & { thumbnailURL?: string; speed?: number; resumable?: boolean; active?: boolean };
 export type AssetPreview = {
   assetId: string;
   mode: 'image' | 'html' | 'pdf' | 'markdown' | 'text' | 'table' | 'audio' | 'video' | 'unsupported';
@@ -13,7 +13,9 @@ export type AssetPreview = {
   warning?: string;
 };
 export type AssetAction =
-  | { type: 'import' | 'open-folder' }
+  | { type: 'import' | 'open-folder' | 'download-root' }
+  | { type: 'classify'; id: string; targetId?: string; name?: string }
+  | { type: 'clear-download' | 'directory'; id: string }
   | { type: 'rename'; id: string; name: string }
   | { type: 'tags'; id: string; tags: string[] }
   | { type: 'favorite'; ids: string[]; favorite: boolean }
@@ -51,6 +53,8 @@ export type HandoffRequest = {
   instructions: string;
 };
 export type WorkbenchAPI = {
+  recentDownloads: (profileId: string) => Promise<AssetItem[]>;
+  onTransfer: (handler: (item: AssetItem) => void) => () => void;
   assets: (profileId: string) => Promise<AssetItem[]>;
   act: (profileId: string, action: AssetAction) => Promise<void>;
   importDropped: (profileId: string, files: File[]) => Promise<void>;
