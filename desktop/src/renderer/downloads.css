@@ -54,3 +54,21 @@
 .native-workbench .aw-batch-cover img+img{margin-left:-50%;transform:translate(12%,14%)}
 .native-workbench .aw-file-chip input{accent-color:#222}
 @media(max-width:950px){.workspace[data-platform=win32] .titlebar .workspace-action{width:32px;padding:0;gap:0;font-size:0;justify-content:center}}
+
+/* A simultaneous app update and file transfer must leave room for two 108px
+   tabs plus both edge controls. Preserve the caption and drag safe areas. */
+@media (max-width: 900px) {
+  .workspace[data-platform=win32] .titlebar:has(.dl-trigger):has(.update-status-button) {
+    gap: 2px;
+  }
+  .workspace[data-platform=win32] .titlebar:has(.dl-trigger):has(.update-status-button) .current-account {
+    flex: 0 0 84px;
+    min-width: 0;
+    gap: 4px;
+    padding-inline: 2px;
+  }
+  .workspace[data-platform=win32] .titlebar:has(.dl-trigger):has(.update-status-button) .workspace-action,
+  .workspace[data-platform=win32] .titlebar:has(.update-status-button) .dl-trigger {
+    width: 30px;
+  }
+}
