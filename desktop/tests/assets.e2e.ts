@@ -274,6 +274,7 @@ test('Windows download popover, answer folders, selection and manual assignment 
     await expect(shell.locator('.dl-entry')).toContainText('已暂停');
     await shell.getByRole('button', { name: '继续下载', exact: true }).click();
     finishTransfer!();
+    finishTransfer = undefined;
     await expect(shell.locator('.dl-entry')).toContainText('已完成');
     await shell.keyboard.press('Escape');
     await expect(shell.locator('.dl-flyout')).toHaveCount(0);

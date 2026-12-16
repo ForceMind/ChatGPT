@@ -100,7 +100,7 @@ export function transferDetail(a: AssetItem, account: string) {
  <h3 class="detail-name">${esc(a.name)}</h3>${meter(a)}
  ${a.error ? `<p class="stage-notice">${esc(a.error)}</p>` : ''}
  <div class="detail-properties"><div class="property-row"><span>所属账号</span><span>${esc(account)}</span></div>
- <div class="property-row"><span>来源会话</span><span>${esc(conversationName(a))}</span></div>
+ <div class="property-row"><span>来源会话</span>${a.generation ? `<button class="source-link" data-dl="group" data-id="${a.id}">${esc(conversationName(a))} →</button>` : `<span>${esc(conversationName(a))}</span>`}</div>
  <div class="property-row"><span>生成批次</span><button class="source-link" data-dl="group" data-id="${a.id}">${esc(batchName(a))} →</button></div></div>
  <div class="batch-actions">${transferButtons(a)}${control(a, 'directory', '打开文件夹')}
  ${a.source.conversationURL && (a.status === 'ready' || running(a)) ? control(a, 'source', a.source.answerId ? '返回原始回答' : '返回来源会话') : ''}

@@ -134,7 +134,12 @@ export function DownloadMenu({ profile, open, toggle, close, manage, notice }: P
                       <b>{a.fileName.split('.').pop()?.slice(0, 5).toUpperCase()}</b>
                     )}
                     <div>
-                      <strong title={a.name}>{a.name}</strong>
+                      <strong title={a.name}>
+                        {a.status === 'downloading' && percent(a) !== undefined && (
+                          <span style={{ float: 'right', paddingLeft: 6 }}>{percent(a)}%</span>
+                        )}
+                        {a.name}
+                      </strong>
                       {a.status === 'downloading' && (
                         <progress max={100} value={percent(a)} aria-label={a.name + ' 下载进度'} />
                       )}

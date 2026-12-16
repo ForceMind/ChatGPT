@@ -774,8 +774,7 @@ function configureSession(profileId: string): Session {
               Date.now() - h.time < 15000 &&
               (item.getURLChain().includes(h.href) ||
                 item.getURL() === h.href ||
-                (h.name && h.name === item.getFilename()) ||
-                (h.button && item.getURL().startsWith('blob:') && Date.now() - h.time < 4000))
+                (h.name && h.name === item.getFilename()))
           ) || [];
         const matched = matches.length === 1 ? matches[0] : undefined;
         if (matched)
@@ -988,7 +987,7 @@ function configureRemote(
 }
 const answerHints = new WeakMap<
   WebContents,
-  { page: string; id: string; time: number; href: string; name: string; button: boolean }[]
+  { page: string; id: string; time: number; href: string; name: string }[]
 >();
 function ensureView(tab: Tab): WebContentsView {
   const existing = views.get(tab.id);
@@ -1004,7 +1003,7 @@ function ensureView(tab: Tab): WebContentsView {
   view.setBackgroundColor('#ffffff');
   const c = view.webContents;
   if (windowsStartup) {
-    c.on('ipc-message', (event, channel, id, href, name, button) => {
+    c.on('ipc-message', (event, channel, id, href, name) => {
       if (
         channel !== 'asset:answer' ||
         event.senderFrame !== c.mainFrame ||
@@ -1029,12 +1028,12 @@ function ensureView(tab: Tab): WebContentsView {
           page,
           time,
           href: typeof href === 'string' ? href : '',
-          name: typeof name === 'string' ? name : '',
-          button: button === true
+          name: typeof name === 'string' ? name : ''
         }
       ]);
     });
     c.on('did-navigate', () => answerHints.delete(c));
+    c.on('did-navigate-in-page', () => answerHints.delete(c));
   }
   let startupResume: Pick<PageResume, 'tabId' | 'capturedAt'> | undefined;
   let successfulDocument: number | undefined;

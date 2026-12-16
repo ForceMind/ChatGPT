@@ -96,8 +96,13 @@ export class AssetDownloads {
           bytes(item.getTotalBytes()),
           next
         );
-        if (next === 'downloading' && this.options.tick) this.options.tick(progress);
-        else this.changed(progress);
+        if (next === 'downloading' && this.options.tick) {
+          try {
+            this.options.tick(progress);
+          } catch (error) {
+            this.report(error);
+          }
+        } else this.changed(progress);
       } catch (error) {
         this.report(error);
         item.cancel();
