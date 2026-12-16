@@ -15,6 +15,8 @@ Windows 交互线稿已确认。本次开发基于 36759a9，本次发布范围�
 
 [正式发布与校验清单](https://github.com/ForceMind/ChatGPT/releases/tag/v2026.12.16) · [官网](https://chatgpt.xincreates.com/#download-windows) · [Windows 更新清单](https://chatgpt.xincreates.com/updates/windows/alpha.yml)。本版未签名，免安装版同样可能访问现有账号数据。
 
+官网提交 8c098d3 已部署到 [Cloudflare Pages](https://af63fa83.chatgpt-studio.pages.dev/)。正式域名与部署直链的下载地址、SHA-256 和里程碑均已回读。桌面端解析器确认线上清单与仓库一致，从 2026.12.9 可发现 2026.12.16。
+
 真实网页测试未能确认调试账号的登录状态，未发送消息。真实 ChatGPT 的生成、动态链接下载、图片下载按钮、原回答定位、自动归组和整组发送仍待验证。原研究方案留在原工作区，不上传本地私人路径或未提交草稿。
 
 ## 后续路线图
