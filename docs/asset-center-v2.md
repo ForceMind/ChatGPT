@@ -1,6 +1,6 @@
 # Windows 资产中心 2.0 与桌面路线图
 
-Windows 交互线稿已确认。本次开发基于 36759a9，仅在功能分支验证，不发布。沿用网页会话、账号隔离、现有资产索引和发送任务。
+Windows 交互线稿已确认。本次开发基于 36759a9，本次发布范围为 Windows x64。沿用网页会话、账号隔离、现有资产索引和发送任务。
 
 ## 本次交付与验收
 
@@ -9,11 +9,13 @@ Windows 交互线稿已确认。本次开发基于 36759a9，仅在功能分支�
 3. 普通进度更新在内存中进行，暂停等状态变化写入索引。只能在下载任务仍可续传时继续。退出后未完成任务显示为中断，来源可用时能回到会话重新获取文件。发送前可调整附件，跨账号必须确认，单次最多 20 个文件。
 4. [Desktop CI](https://github.com/ForceMind/ChatGPT/actions/runs/49735935215) 和 [Windows build](https://github.com/ForceMind/ChatGPT/actions/runs/49735944617) 在 e16a1e1 通过。Windows 界面测试 30 项通过、17 项跳过。Windows 单测、打包、安装卸载、覆盖升级和 330 秒后台保活检查均通过。新增用例在临时账号中用合成网页验证分段文件下载、暂停继续、同回答同目录、取消发送与手动归组，未触碰真实账号。早期运行发现的确认框底部取消入口和窄窗双标签问题均已修复，原断言通过。
 
-## 交接
+## 发布与交接
 
-[Windows x64 安装包](https://github.com/ForceMind/ChatGPT/actions/runs/49735944617/artifacts/16971810956) · [免安装 ZIP](https://github.com/ForceMind/ChatGPT/actions/runs/49735944617/artifacts/16972050525)。两者是临时 Actions 构建产物，沿用基线版本号 2026.12.9。免安装版同样可能访问正式数据。试用时建议在独立 Windows 测试用户下运行，避免用旧版写回新索引。
+2026.12.16 的源码为 5b9378d，[Desktop CI](https://github.com/ForceMind/ChatGPT/actions/runs/49838674356) 已通过。[Windows build](https://github.com/ForceMind/ChatGPT/actions/runs/49840002272) 已通过，界面用例 30 项通过、17 项跳过。安装卸载、覆盖升级与 330 秒后台保活通过。两个发布文件的大小和 SHA-256 均与构建报告一致。
 
-未合并、未发布。真实 ChatGPT 的动态链接、图片下载按钮、原回答定位及真实跨账号发送尚未验证。真实验收需另行授权。原研究方案留在原工作区，不上传本地私人路径或未提交草稿。
+[正式发布与校验清单](https://github.com/ForceMind/ChatGPT/releases/tag/v2026.12.16) · [官网](https://chatgpt.xincreates.com/#download-windows) · [Windows 更新清单](https://chatgpt.xincreates.com/updates/windows/alpha.yml)。本版未签名，免安装版同样可能访问现有账号数据。
+
+真实网页测试未能确认调试账号的登录状态，未发送消息。真实 ChatGPT 的生成、动态链接下载、图片下载按钮、原回答定位、自动归组和整组发送仍待验证。原研究方案留在原工作区，不上传本地私人路径或未提交草稿。
 
 ## 后续路线图
 

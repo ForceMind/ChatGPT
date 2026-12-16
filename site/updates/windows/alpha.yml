@@ -3,21 +3,21 @@
   "appId": "com.forcemind.chatgpt.profiles",
   "platform": "win32",
   "architecture": "x64",
-  "version": "2026.12.9",
-  "releaseDate": "2026-12-09T10:13:12Z",
-  "releaseNotes": "## Windows 启动与标签恢复\n\n- 启动时优先打开当前页面。当前账号最多预热两个历史标签，其他历史标签在切换时按需恢复。\n- 在线页面就绪后立即显示。断网或网页加载失败时，可以查看已有的本地加密快照。\n- 切换已打开的标签时保留网页状态。正常退出再打开时恢复上次选中的账号、标签和网页。\n- 提供 Windows x64 EXE 和免安装 ZIP。应用内更新使用完整包。EXE 安装包未配置 Authenticode 签名。\n",
+  "version": "2026.12.16",
+  "releaseDate": "2026-12-16T16:22:39Z",
+  "releaseNotes": "ChatGPT Studio Windows x64 · 资产中心 2.0\n\n- 从顶部下载圆环查看实时进度，进入下载管理后可暂停、继续或取消任务。继续下载取决于来源支持。\n- 同一回答中来源可确认的文件自动保存到同一目录。无法确认的文件可手动归组，旧文件保持原位。\n- 选中一个批次即可调整附件并交给 GPT，跨账号发送需要确认。\n\n本次仅更新 Windows。安装包未签名，请核对官网 SHA-256。下载归组与发送确认已使用合成网页测试，真实 ChatGPT 网页的生成、下载归组和整组发送尚未完成端到端验收。",
   "files": [
     {
-      "url": "https://github.com/ForceMind/ChatGPT/releases/download/v2026.12.9/ChatGPT-Studio-2026.12.9-windows-x64-setup.exe",
-      "size": 131366368,
-      "sha256": "34f45a023f095d978b05501ab98ebfee31e4f4e67827f557728c48f4a0ad8d4a",
-      "sha512": "kyFyJ+tBxUnVClbfWkMAoOH+bublMueD5X1fE/wR0obTyRqHdEhW6tFJMG5ObU69PckO1EMYTdGjCfMURPxR/Q=="
+      "url": "https://github.com/ForceMind/ChatGPT/releases/download/v2026.12.16/ChatGPT-Studio-2026.12.16-windows-x64-setup.exe",
+      "size": 131366097,
+      "sha256": "6dc1e251316636becf96cc15a81b66e702ad839d1562c20050e74c4c8ad7ddc0",
+      "sha512": "Lr+FKxejJXKp9VTydiplwkkq9K19xKgVFoJADCXuBmFrMeFLsybKyE0NTsNPnLRI7SgR7Goj+NSWoAyPwiVTew=="
     },
     {
-      "url": "https://github.com/ForceMind/ChatGPT/releases/download/v2026.12.9/ChatGPT-Studio-2026.12.9-windows-x64.zip",
-      "size": 181322152,
-      "sha256": "af6aba35da4ccb942ad7a650a9a7d787304fe1670faf9f46bd1661200bc61a94",
-      "sha512": "y+LlssxKxHrEOWgwFuMyJ11zmOfJIIuZazYjQNodrMQP3LqNdYBo1BnCc9Ns3F5VEPgFkI9/Vqa2/rpLmllhjg=="
+      "url": "https://github.com/ForceMind/ChatGPT/releases/download/v2026.12.16/ChatGPT-Studio-2026.12.16-windows-x64.zip",
+      "size": 181341618,
+      "sha256": "fa94a2c24f630811952c031166f1dba2147fd5e589e476b54e0c6cc25521db2e",
+      "sha512": "gZTcCJXBwa9USg2id7jMDBNMRBjr92/0IXgzr2hXgLPzEGaA94/fPuWPHBeV0FPXnH+F5cH12kJSPBPCnq7tnA=="
     }
   ]
 }
