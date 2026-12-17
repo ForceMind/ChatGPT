@@ -182,6 +182,8 @@ public final class EnvironmentBridgeService extends Service implements Applicati
         final java.util.concurrent.atomic.AtomicBoolean failed=new java.util.concurrent.atomic.AtomicBoolean(),held=new java.util.concurrent.atomic.AtomicBoolean();
         final java.util.concurrent.CountDownLatch finished=new java.util.concurrent.CountDownLatch(1);
         volatile boolean childSuccess,eof,published;volatile long bytes;boolean started;java.io.InputStream pipe;
+        volatile JSONObject asset;
+        TransferTracker.Task progress;
         LocalExport(JSONObject data,Client client)throws Exception{
             id=data.getString("operation");account=data.getString("accountId");storage=data.getString("storageId");tab=data.getString("tabId");source=data.getString("source");document=data.getString("document");epoch=data.getLong("epoch");kind=data.getString("kind");fingerprint=data.getString("fingerprint");cancelKey=data.getString("cancelKey");WorkspaceState.profile(cancelKey);if(cancelKey.equals(id))throw new IllegalArgumentException();this.client=client;
             for(String value:new String[]{id,account,storage,tab,document})WorkspaceState.profile(value);
@@ -196,11 +198,23 @@ public final class EnvironmentBridgeService extends Service implements Applicati
         void cancel(){failed.set(true);finished.countDown();try{if(pipe!=null)pipe.close();}catch(java.io.IOException ignored){}}
     }
     private static String localSource(String value){String safe=PageRecoveryRecord.url(value);return safe!=null?safe:(EnvironmentPolicy.testUrl(value)?value:null);}
+    private static AssetOrigin readOrigin(Bundle data, String page) {
+        String conversation = data.getString("conversationId"), answer = data.getString("answerId", "");
+        if (!AssetOrigin.valid(conversation) || (!answer.isEmpty() && !AssetOrigin.valid(answer))
+                || !NavigationPolicy.chat(page) || page.contains("temporary-chat=true")) return null;
+        String path = java.net.URI.create(page).getRawPath();
+        if (path == null || !path.matches("/(?:g/[^/]+/)?c/" + conversation + "/?")) return null;
+        return new AssetOrigin(conversation, answer);
+    }
     private void localReply(Client client,String call,boolean ok,String operation){
         try{JSONObject result=new JSONObject().put("call",call).put("ok",ok).put("localExport",true);if(ok){result.put("operation",operation).put("capability",localExports.get(operation).capability);}Message message=Message.obtain(null,12);Bundle data=new Bundle();data.putString("payload",result.toString());message.setData(data);client.destination.send(message);}catch(Exception disconnected){remove(client.token);}
     }
     private void finishLocal(LocalExport task,boolean success,String message){
-        if(localExports.remove(task.id)!=task)return;success=success||task.published;if(!success)task.cancel();
+        if(localExports.remove(task.id)!=task)return;
+        success=success||task.published;
+        boolean interrupted=!task.client.alive||!task.valid();
+        if(!success)task.cancel();
+        TransferTracker.get(this).finish(task.progress,task.asset,interrupted,message);
         EnvironmentLocalExportChecks.stage(success?"publish":"cancel",task.id,task.account,task.tab,task.bytes);
         importReply(task.client,task.id,success,message);
     }
@@ -225,20 +239,35 @@ public final class EnvironmentBridgeService extends Service implements Applicati
             long expected=data.getLong("expectedLength",-1);if(descriptor==null||expected < -1||expected>AssetLedger.MAX_FILE)throw new IllegalArgumentException();
             String name=AssetLedger.filename(data.getString("name","网页文件")),mime=data.getString("mime","application/octet-stream");
             if(mime.length()>150||!mime.matches("[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+"))throw new IllegalArgumentException();
-            task.started=true;task.pipe=new ParcelFileDescriptor.AutoCloseInputStream(descriptor);EnvironmentLocalExportChecks.stage("confirm",task.id,task.account,task.tab,0);
+            task.started=true;
+            task.pipe=new ParcelFileDescriptor.AutoCloseInputStream(descriptor);
+            AssetOrigin origin=readOrigin(data,task.source);
+            task.progress=TransferTracker.get(this).begin(task.account,task.id,name,expected,origin,
+                    ()->finishLocal(task,false,"已取消下载"));
+            EnvironmentLocalExportChecks.stage("confirm",task.id,task.account,task.tab,0);
             imports.execute(()->{
                 boolean success=false;
                 try(java.io.InputStream input=new java.io.FilterInputStream(task.pipe){
                     boolean ended;
                     private int check(int count)throws java.io.IOException{
                         if(!task.valid())throw new java.io.IOException("本地导出已失效");
-                        if(count>0){task.bytes+=count;if(task.bytes>AssetLedger.MAX_FILE||expected>=0&&task.bytes>expected)throw new java.io.IOException("本地文件长度无效");}
-                        if(count<0&&!ended){ended=true;try{if(!task.finished.await(30,java.util.concurrent.TimeUnit.SECONDS)||!task.childSuccess||expected>=0&&task.bytes!=expected||!task.valid())throw new java.io.IOException("本地文件未完整读取");}catch(InterruptedException interrupted){Thread.currentThread().interrupt();throw new java.io.IOException(interrupted);}task.eof=true;EnvironmentLocalExportChecks.stage("copy-eof",task.id,task.account,task.tab,task.bytes);}
+                        if(count>0){task.bytes+=count;if(task.bytes>AssetLedger.MAX_FILE||expected>=0&&task.bytes>expected)throw new java.io.IOException("本地文件长度无效");task.progress.progress(task.bytes,expected);}
+                        if(count<0&&!ended){ended=true;try{if(!task.finished.await(30,java.util.concurrent.TimeUnit.SECONDS)||!task.childSuccess||expected>=0&&task.bytes!=expected||!task.valid())throw new java.io.IOException("本地文件未完整读取");}catch(InterruptedException interrupted){Thread.currentThread().interrupt();throw new java.io.IOException(interrupted);}task.progress.processing(task.bytes);task.eof=true;EnvironmentLocalExportChecks.stage("copy-eof",task.id,task.account,task.tab,task.bytes);}
                         return count;
                     }
-                    @Override public int read()throws java.io.IOException{int count=in.read();check(count<0?-1:1);return count;}
-                    @Override public int read(byte[] bytes,int offset,int length)throws java.io.IOException{return check(in.read(bytes,offset,length));}
-                }){new AssetLedger(getFilesDir(),task.account).importCopy(input,name,mime,"import",null,task::publishAllowed);task.published=true;success=true;}
+                    @Override public int read()throws java.io.IOException{
+                        task.progress.awaitReadable(task::valid);
+                        int count=in.read();check(count<0?-1:1);return count;
+                    }
+                    @Override public int read(byte[] bytes,int offset,int length)throws java.io.IOException{
+                        task.progress.awaitReadable(task::valid);
+                        return check(in.read(bytes,offset,length));
+                    }
+                }){
+                    task.asset=new AssetLedger(getFilesDir(),task.account)
+                            .importCopy(input,name,mime,"download",null,task::publishAllowed,origin);
+                    task.published=true;success=true;
+                }
                 catch(Exception failed){task.cancel();EnvironmentLocalExportChecks.stage("error",task.id,task.account,task.tab,task.bytes);}
                 boolean done=success;main.post(()->finishLocal(task,done,done?"已保存到原账号资产库":"本地文件未保存，可从原页面重试"));
             });
@@ -333,25 +362,51 @@ public final class EnvironmentBridgeService extends Service implements Applicati
             accepted=task;
             String name=AssetLedger.filename(data.getString("name","download")),mime=data.getString("mime","application/octet-stream");
             if(mime.length()>160||mime.indexOf('\n')>=0||mime.indexOf('\r')>=0){task.cancel();incomingFiles.remove(id);finishLease(task.lease,true);throw new IllegalArgumentException();}
+            AssetOrigin origin=readOrigin(data,lease.url);
+            TransferTracker tracker=TransferTracker.get(this);
+            TransferTracker.Task progress=tracker.begin(task.account,id,name,task.expected,origin,()->{
+                task.cancel();
+                finishLease(task.lease,true);
+            });
             imports.execute(()->{
-                boolean ok=false;
+                JSONObject saved=null;
+                boolean interrupted=false;
                 try{
                     java.io.InputStream checked=new java.io.FilterInputStream(task.pipe){
                         long count;boolean ended;
                         private int check(int size)throws java.io.IOException{
                             if(!task.valid())throw new java.io.IOException("文件任务已失效");
-                            if(size>0){count+=size;if(count>512L*1024*1024||task.expected>=0&&count>task.expected)throw new java.io.IOException("文件长度无效");}
+                            if(size>0){
+                                count+=size;
+                                if(count>AssetLedger.MAX_FILE||task.expected>=0&&count>task.expected)throw new java.io.IOException("文件长度无效");
+                                progress.progress(count,task.expected);
+                            }
                             if(size<0&&!ended){ended=true;try{if(!task.completed.await(30,java.util.concurrent.TimeUnit.SECONDS)||!task.success.get()||!task.lease.networkFinished.await(30,java.util.concurrent.TimeUnit.SECONDS)||!task.lease.networkSuccess||task.expected>=0&&count!=task.expected||!task.valid())throw new java.io.IOException("下载未完整完成");}catch(InterruptedException interrupted){Thread.currentThread().interrupt();throw new java.io.IOException(interrupted);}}
+                            if(size<0)progress.processing(count);
                             return size;
                         }
-                        @Override public int read()throws java.io.IOException{int value=in.read();check(value<0?-1:1);return value;}
-                        @Override public int read(byte[] bytes,int offset,int length)throws java.io.IOException{return check(in.read(bytes,offset,length));}
+                        @Override public int read()throws java.io.IOException{
+                            progress.awaitReadable(task::valid);
+                            int value=in.read();check(value<0?-1:1);return value;
+                        }
+                        @Override public int read(byte[] bytes,int offset,int length)throws java.io.IOException{
+                            progress.awaitReadable(task::valid);
+                            return check(in.read(bytes,offset,length));
+                        }
                     };
-                    try(java.io.InputStream body=checked){new AssetLedger(getFilesDir(),task.account).importCopy(body,name,mime,"download",null,task::valid);}
-                    ok=true;
-                }catch(Exception failure){task.cancel();}
-                boolean result=ok;
-                main.post(()->{incomingFiles.remove(task.id);finishLease(task.lease,!result);importReply(task.client,task.id,result,result?"已保存到当前账号资产库":"文件保存未完成，原文件与已有资产保留");});
+                    try(java.io.InputStream body=checked){
+                        saved=new AssetLedger(getFilesDir(),task.account).importCopy(body,name,mime,"download",null,task::valid,origin);
+                    }
+                }catch(Exception failure){interrupted=!task.valid();task.cancel();}
+                JSONObject asset=saved;
+                boolean result=asset!=null, revoked=interrupted;
+                main.post(()->{
+                    incomingFiles.remove(task.id);
+                    finishLease(task.lease,!result);
+                    String message=result?"已保存到当前账号资产库":"文件保存未完成，原文件与已有资产保留";
+                    tracker.finish(progress,asset,revoked,message);
+                    importReply(task.client,task.id,result,message);
+                });
             });
         }catch(Exception rejected){if(accepted!=null&&incomingFiles.remove(id)==accepted){accepted.cancel();finishLease(accepted.lease,true);}if(descriptor!=null)try{descriptor.close();}catch(Exception ignored){}importReply(client,id,false,"文件暂不可保存，请确认线路与账号后重试");}
     }

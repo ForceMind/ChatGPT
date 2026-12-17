@@ -42,8 +42,8 @@ final class AssetLedger {
             }
             Set<String> known=new HashSet<>();JSONArray records=value.getJSONArray("records");
             for(int i=0;i<records.length();i++)known.add(records.getJSONObject(i).getString("id"));
-            String[] retained=directory.list((dir,name)->name.endsWith(".bin")||name.endsWith(".part"));
-            if(retained!=null)for(String name:retained)if(!known.contains(name.substring(0,name.lastIndexOf('.')))){
+            String[] retained=directory.list((dir,name)->name.startsWith("batch-")||name.endsWith(".bin")||name.endsWith(".part"));
+            if(retained!=null)for(String name:retained)if(!name.startsWith("batch-")&&!known.contains(name.substring(0,name.lastIndexOf('.')))){
                 recoveryNotice="部分文件未编入恢复索引，已保留原件。请保留应用数据并反馈，勿清除应用存储。";break;
             }
         }
@@ -83,6 +83,73 @@ final class AssetLedger {
     private File file(String id, boolean partial) {
         WorkspaceState.profile(id); return new File(directory, id + (partial ? ".part" : ".bin"));
     }
+    private File stored(JSONObject item) throws Exception {
+        String id = item.getString("id");
+        WorkspaceState.profile(id);
+        if (!item.has("batchId")) return file(id,false);
+        String batch = item.getString("batchId");
+        WorkspaceState.profile(batch);
+        directories();
+        File folder = new File(directory, "batch-" + batch);
+        safeDirectory(folder);
+        return new File(folder, id + ".bin");
+    }
+
+    private static String assign(JSONArray records, JSONObject item, String batch) throws Exception {
+        Set<String> used = new HashSet<>();
+        for (int i=0; i<records.length(); i++) {
+            JSONObject other = records.getJSONObject(i);
+            if (other != item && batch.equals(other.optString("batchId")))
+                used.add(other.getString("name").toLowerCase(Locale.ROOT));
+        }
+        String name=item.getString("name"), candidate=name;
+        int dot=name.lastIndexOf('.');
+        String ext=dot>0 && name.length()-dot<=24 ? name.substring(dot) : "";
+        String stem=name.substring(0,name.length()-ext.length());
+        for(int n=2;used.contains(candidate.toLowerCase(Locale.ROOT));n++) {
+            String suffix=" ("+n+")"+ext;
+            while((stem+suffix).getBytes(StandardCharsets.UTF_8).length>180)
+                stem=stem.substring(0,stem.offsetByCodePoints(stem.length(),-1));
+            candidate=filename(stem+suffix);
+        }
+        item.put("name",candidate).put("batchId",batch);
+        return batch;
+    }
+
+    private void publishFile(JSONObject ledger,JSONObject item,File from) throws Exception {
+        File to=stored(item);
+        // Same-volume link is exclusive. Keep the old name until the new index is durable.
+        Files.createLink(to.toPath(),from.toPath());
+        try { write(ledger); }
+        catch(Exception failure){ Files.deleteIfExists(to.toPath()); throw failure; }
+        try { Files.deleteIfExists(from.toPath()); }
+        catch(IOException ignored){ recoveryNotice="归档完成，原副本未能移除。"; }
+    }
+
+    String group(String id,String target) throws Exception {
+        synchronized(LOCK) {
+            JSONObject ledger=read(),item=record(ledger,id);
+            if(item.has("batchId")||item.getBoolean("trashed")||!"ready".equals(item.getString("status")))
+                throw new IOException("仅能归组未分类的可用文件");
+            JSONArray records=ledger.getJSONArray("records");
+            String batch=target.isEmpty()?WorkspaceState.id():target;
+            if(!target.isEmpty()){
+                WorkspaceState.profile(target);
+                boolean found=false;
+                for(int i=0;i<records.length();i++){
+                    JSONObject other=records.getJSONObject(i);
+                    if(target.equals(other.optString("batchId"))&&!other.getBoolean("trashed")&&"ready".equals(other.optString("status")))found=true;
+                }
+                if(!found)throw new IOException("批次已不可用");
+            }
+            File from=stored(item);
+            regular(from,MAX_FILE);
+            assign(records,item,batch);
+            publishFile(ledger,item,from);
+            return batch;
+        }
+    }
+
     private JSONObject validate(byte[] bytes) throws Exception {
         if (bytes.length > MAX_INDEX) throw new IOException("资产索引过大");
         JSONObject value = new JSONObject(new String(bytes, StandardCharsets.UTF_8));
@@ -98,6 +165,9 @@ final class AssetLedger {
                     || !(a.get("trashed") instanceof Boolean) || !(a.get("favorite") instanceof Boolean)
                     || a.getString("mime").length() > 150 || !a.getString("mime").matches("[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+") || !SOURCES.contains(a.getString("source"))) throw new IOException("资产索引格式无效");
             if (a.getString("status").equals("ready") && !a.getString("sha256").matches("[a-f0-9]{64}")) throw new IOException("资产摘要无效");
+            if(a.has("batchId")) WorkspaceState.profile(a.getString("batchId"));
+            if(a.has("conversationId")&&!AssetOrigin.valid(a.getString("conversationId")))throw new IOException("会话标识无效");
+            if(a.has("answerId")&&(!a.has("conversationId")||!AssetOrigin.valid(a.getString("answerId"))))throw new IOException("回答标识无效");
             if (a.has("parentId")) WorkspaceState.profile(a.getString("parentId"));
         }
         return value;
@@ -107,7 +177,7 @@ final class AssetLedger {
         directories();
         if (!index.exists()) {
             if (backup.exists()) { JSONObject restored = validate(bytes(backup)); atomic(index, restored.toString().getBytes(StandardCharsets.UTF_8)); recoveryNotice="资产索引已从有效备份恢复，请核对最近的文件。";return restored; }
-            String[] files = directory.list((dir, name) -> name.endsWith(".bin") || name.endsWith(".part"));
+            String[] files = directory.list((dir, name) -> name.startsWith("batch-")||name.endsWith(".bin") || name.endsWith(".part"));
             if (files == null || files.length > 0) throw new IOException("资产索引缺失，已保留文件并停止创建空库");
             JSONObject fresh = new JSONObject().put("schema", 1).put("accountId", accountId).put("records", new JSONArray());
             atomic(index, fresh.toString().getBytes(StandardCharsets.UTF_8)); return fresh;
@@ -155,10 +225,13 @@ final class AssetLedger {
         return importCopy(input,name,mime,source,parentId,()->true);
     }
     JSONObject importCopy(InputStream input, String name, String mime, String source, String parentId, BooleanSupplier available) throws Exception {
-        if (input == null) throw new IOException("无法读取选中文件");
-        try (InputStream owned = input) { return importOwned(owned,name,mime,source,parentId,available); }
+        return importCopy(input,name,mime,source,parentId,available,null);
     }
-    private JSONObject importOwned(InputStream input, String name, String mime, String source, String parentId, BooleanSupplier available) throws Exception {
+    JSONObject importCopy(InputStream input,String name,String mime,String source,String parentId,BooleanSupplier available,AssetOrigin origin) throws Exception {
+        if (input == null) throw new IOException("无法读取选中文件");
+        try (InputStream owned = input) { return importOwned(owned,name,mime,source,parentId,available,origin); }
+    }
+    private JSONObject importOwned(InputStream input, String name, String mime, String source, String parentId, BooleanSupplier available, AssetOrigin origin) throws Exception {
         String id = WorkspaceState.id();String parentDigest=null;
         synchronized (LOCK) {
             if (!available.getAsBoolean()) throw new IOException("账号或任务已改变，已停止导入");
@@ -175,6 +248,20 @@ final class AssetLedger {
             JSONObject a = new JSONObject().put("id",id).put("accountId",accountId).put("name",filename(name)).put("mime",type)
                     .put("status","processing").put("size",0).put("sha256","").put("createdAt",System.currentTimeMillis())
                     .put("favorite",false).put("trashed",false).put("source","download".equals(source) ? "download" : parentId != null ? "conversion" : "import");
+            if (origin!=null && "download".equals(source)) {
+                a.put("conversationId",origin.conversationId);
+                if (!origin.answerId.isEmpty()) {
+                    a.put("answerId",origin.answerId);
+                    String batch=WorkspaceState.id();
+                    for(int i=0;i<records.length();i++){
+                        JSONObject other=records.getJSONObject(i);
+                        if(origin.conversationId.equals(other.optString("conversationId"))&&origin.answerId.equals(other.optString("answerId"))&&other.has("batchId")){
+                            batch=other.getString("batchId"); break;
+                        }
+                    }
+                    assign(records,a,batch);
+                }
+            }
             if (parentId != null) a.put("parentId",parentId); records.put(a); write(ledger); ACTIVE_IMPORTS.add(directory.getPath()+":"+id);
         }
         File partial = file(id,true); long size = 0; MessageDigest hash = MessageDigest.getInstance("SHA-256");
@@ -194,8 +281,9 @@ final class AssetLedger {
                 if (!available.getAsBoolean() || !a.getString("status").equals("processing") || a.getBoolean("trashed")) throw new IOException("资产任务已取消");
                 if(parentId!=null){JSONObject parent=record(ledger,parentId);if(!parent.getString("status").equals("ready")||parent.getBoolean("trashed")||!parent.getString("sha256").equals(parentDigest))throw new IOException("转换原文件已改变或移除");}
                 regular(partial,MAX_FILE);
-                Files.move(partial.toPath(),file(id,false).toPath(),StandardCopyOption.ATOMIC_MOVE);
-                a.put("status","ready").put("size",size).put("sha256",digest.toString()); write(ledger); return new JSONObject(a.toString());
+                a.put("status","ready").put("size",size).put("sha256",digest.toString());
+                if(a.has("batchId")) publishFile(ledger,a,partial);
+                else { Files.move(partial.toPath(),file(id,false).toPath(),StandardCopyOption.ATOMIC_MOVE); write(ledger); } return new JSONObject(a.toString());
             }
         } catch (Exception error) {
             synchronized (LOCK) {
@@ -210,7 +298,7 @@ final class AssetLedger {
         synchronized(LOCK){
             snapshot=new JSONObject(record(read(),id).toString());
             if(!snapshot.getString("status").equals("ready")||snapshot.getBoolean("trashed"))throw new IOException("文件尚未就绪或已在回收站");
-            f=file(id,false);regular(f,MAX_FILE);
+            f=stored(snapshot);regular(f,MAX_FILE);
         }
         MessageDigest hash=MessageDigest.getInstance("SHA-256");long size=0;
         try(InputStream input=Files.newInputStream(f.toPath(),LinkOption.NOFOLLOW_LINKS)){
@@ -236,7 +324,11 @@ final class AssetLedger {
             JSONObject l=read(), a=record(l,id);
             if (!a.getBoolean("trashed") || a.getString("status").equals("processing")) throw new IOException("请先移入回收站并等待任务结束");
             a.put("status","deleting");write(l);
-            for (boolean partial : new boolean[]{true,false}) { File f=file(id,partial);if(f.exists()){regular(f,MAX_FILE);Files.delete(f.toPath());} }
+            for (boolean partial : new boolean[]{true,false}) { File f=partial?file(id,true):stored(a);if(f.exists()){regular(f,MAX_FILE);Files.delete(f.toPath());} }
+            if(a.has("batchId")){
+                File folder=stored(a).getParentFile();
+                try { Files.deleteIfExists(folder.toPath()); } catch(DirectoryNotEmptyException retained) { /* shared */ }
+            }
             JSONArray old=l.getJSONArray("records"),next=new JSONArray();
             for(int i=0;i<old.length();i++)if(!old.getJSONObject(i).getString("id").equals(id))next.put(old.getJSONObject(i));
             l.put("records",next);write(l);
@@ -254,7 +346,7 @@ final class AssetLedger {
         if(Files.isSymbolicLink(d.toPath()))throw new IOException("资产目录不能是符号链接");
         if(!d.exists())return false;
         AssetLedger ledger=new AssetLedger(filesDir,accountId);
-        String[] files=d.list((dir,name)->name.endsWith(".bin")||name.endsWith(".part"));
+        String[] files=d.list((dir,name)->name.startsWith("batch-")||name.endsWith(".bin")||name.endsWith(".part"));
         if(files==null)throw new IOException("资产目录不可读");
         return !ledger.list().isEmpty()||files.length>0;
     }

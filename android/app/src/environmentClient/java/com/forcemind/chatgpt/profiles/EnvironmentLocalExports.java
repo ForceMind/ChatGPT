@@ -117,7 +117,9 @@ final class EnvironmentLocalExports {
     private void save(Export value){
         if(value.done||value.saving)return;if(!valid(value)){cancel(value,"本地文件来源已失效");return;}
         value.saving=true;if(value.sheet!=null)value.sheet.dismiss();stage(value,"confirm",0);
-        routes.importLocal(value.operation,value.capability,value.cancelKey,value.name,value.mime,value.body,value.expected,()->valid(value),(success,message)->finish(value,success,message));
+        EnvironmentBrowserActivity activity=host.get();
+        AssetOrigin origin=activity==null?null:activity.downloadOrigin(value.owner,value.name);
+        routes.importLocal(value.operation,value.capability,value.cancelKey,value.name,value.mime,value.body,value.expected,()->valid(value),origin,(success,message)->finish(value,success,message));
         if(value.stream!=null&&!value.done){value.readKey=UUID.randomUUID().toString();streamPost(value,"local-export-read",0);}
     }
     private void intent(EnvironmentBrowserActivity.Entry e,JSONObject data)throws Exception {

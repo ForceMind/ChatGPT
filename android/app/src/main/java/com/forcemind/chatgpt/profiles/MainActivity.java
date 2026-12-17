@@ -380,9 +380,9 @@ public final class MainActivity extends ComponentActivity implements HandoffCont
                 return true;
             }
             @Override public void onPageFinished(WebView view, String url) {
-                environmentNavigationEvent("page-finish:"+environmentPageLabel(url),view);rememberURL(accountId,tabId,url);if(recovery!=null)recovery.ready(view);loadingPages.put(view,false);restoreCacheMode(view);if(active(tabId))renderHeader();
+                AssetOrigin.install(view,url);environmentNavigationEvent("page-finish:"+environmentPageLabel(url),view);rememberURL(accountId,tabId,url);if(recovery!=null)recovery.ready(view);loadingPages.put(view,false);restoreCacheMode(view);if(active(tabId))renderHeader();
             }
-            @Override public void doUpdateVisitedHistory(WebView view,String url,boolean reload){environmentNavigationEvent("history-update:"+environmentPageLabel(url),view);rememberURL(accountId,tabId,url);if(recovery!=null)recovery.ready(view);if(active(tabId))renderHeader();}
+            @Override public void doUpdateVisitedHistory(WebView view,String url,boolean reload){AssetOrigin.install(view,url);environmentNavigationEvent("history-update:"+environmentPageLabel(url),view);rememberURL(accountId,tabId,url);if(recovery!=null)recovery.ready(view);if(active(tabId))renderHeader();}
             @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 if(!request.isForMainFrame())return;loadingPages.put(view,false);restoreCacheMode(view);if(active(tabId))renderHeader();memory.diagnostics.event("page-error",accountId,tabId,"code:"+error.getErrorCode());boolean saved=recovery!=null&&recovery.failed(view,request.getUrl().toString(),false);if(active(tabId)&&resumed&&!saved)showMessage("网页暂时无法加载", "请检查网络后重试。账号登录数据仍保留。", "重试", () -> { showCurrent(); currentWeb().loadUrl(state.current().current().url); });
             }
@@ -437,10 +437,13 @@ public final class MainActivity extends ComponentActivity implements HandoffCont
             @Override public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback callback) { callback.invoke(origin, false, false); }
         });
         web.setDownloadListener((url,userAgent,disposition,type,size)->{
-            if(active(tabId))new AlertDialog.Builder(this).setTitle("下载文件")
+            if(active(tabId))AssetOrigin.capture(web,url,android.webkit.URLUtil.guessFileName(url,disposition,type),origin->{
+                if(!active(tabId)||!exists(accountId,tabId)||isFinishing()||isDestroyed())return;
+                new AlertDialog.Builder(this).setTitle("下载文件")
                 .setMessage(state.find(accountId).name+" · 请选择保存方式。资产库中的副本按账号归档。")
                 .setNegativeButton("取消",null).setNeutralButton("另存为…",(d,w)->downloads().choose(web,url,userAgent,disposition,type))
-                .setPositiveButton("保存到资产库",(d,w)->{if(exists(accountId,tabId))assetDownloads().start(web,accountId,state.find(accountId).name,url,userAgent,disposition,type);}).show();
+                .setPositiveButton("保存到资产库",(d,w)->{if(exists(accountId,tabId))assetDownloads().start(web,accountId,state.find(accountId).name,url,userAgent,disposition,type,origin);}).show();
+            });
         });
 
     }

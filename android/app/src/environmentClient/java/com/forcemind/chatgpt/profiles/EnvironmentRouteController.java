@@ -115,16 +115,35 @@ final class EnvironmentRouteController {
         }catch(Exception error){block("网络配置无效，已停止加载");}
         return true;
     }
-    void importAsset(EnvironmentTransferController.Lease ticket,String name,String mime,InputStream body,long expectedLength,ImportCompletion completion){
+    private static void putAssetOrigin(Bundle data, AssetOrigin origin) {
+        if (origin != null) {
+            data.putString("conversationId", origin.conversationId);
+            data.putString("answerId", origin.answerId);
+        }
+    }
+    void importAsset(EnvironmentTransferController.Lease ticket,String name,String mime,InputStream body,long expectedLength,AssetOrigin origin,ImportCompletion completion){
         String accountId=ticket.owner.accountId,storageId=ticket.owner.storageId,tabId=ticket.owner.tabId,url=ticket.owner.url;
         if(body==null){completion.complete(false,"下载内容不可用");return;}
         if(!ready||service==null||desired==null||closed||ticket.closed||!matches(ticket.instance,ticket.generation)||expectedLength>256L*1024*1024){try{body.close();}catch(IOException ignored){}transfers.release(ticket,"cancel");completion.complete(false,"当前网络无法保存文件，请重试");return;}
         ImportCompletion finished=(success,message)->{transfers.imported(ticket);completion.complete(success,message);};
         final String operation=UUID.randomUUID().toString();final Messenger destination=service;ParcelFileDescriptor[] pipe=null;
         try{
-            pipe=ParcelFileDescriptor.createPipe();Bundle data=new Bundle();data.putString("operation",operation);data.putString("accountId",accountId);data.putString("storageId",storageId);data.putString("tabId",tabId);data.putString("url",url);data.putString("name",name);data.putString("mime",mime);data.putString("instance",ticket.instance);data.putLong("generation",ticket.generation);data.putString("ticket",ticket.id);data.putString("uri",ticket.uri);data.putLong("expectedLength",expectedLength);data.putParcelable("pipe",pipe[0]);
-            Message begin=Message.obtain(null,4);begin.replyTo=inbox;begin.setData(data);imports.put(operation,finished);destination.send(begin);pipe[0].close();final ParcelFileDescriptor writer=pipe[1];
-            ui.postDelayed(()->{ImportCompletion callback=imports.remove(operation);if(callback!=null){try{writer.close();}catch(IOException ignored){}try{body.close();}catch(IOException ignored){}callback.complete(false,"文件保存尚未确认，请到资产库核对");}},600000);
+            pipe=ParcelFileDescriptor.createPipe();Bundle data=new Bundle();data.putString("operation",operation);data.putString("accountId",accountId);data.putString("storageId",storageId);data.putString("tabId",tabId);data.putString("url",url);data.putString("name",name);data.putString("mime",mime);data.putString("instance",ticket.instance);data.putLong("generation",ticket.generation);data.putString("ticket",ticket.id);data.putString("uri",ticket.uri);data.putLong("expectedLength",expectedLength);data.putParcelable("pipe",pipe[0]);putAssetOrigin(data,origin);
+            Message begin=Message.obtain(null,4);
+            begin.replyTo=inbox;
+            begin.setData(data);
+            imports.put(operation,finished);
+            final ParcelFileDescriptor writer=pipe[1];
+            ticket.onRevoke=()->{
+                try{writer.close();}catch(IOException ignored){}
+                try{body.close();}catch(IOException ignored){}
+            };
+            destination.send(begin);
+            pipe[0].close();
+            ui.postDelayed(()->{
+                ImportCompletion callback=imports.remove(operation);
+                if(callback!=null)callback.complete(false,"文件保存尚未确认，请到资产库核对");
+            },600000);
             FILE_IO.execute(()->{
                 boolean success=false;
                 try(InputStream source=body;OutputStream output=new ParcelFileDescriptor.AutoCloseOutputStream(writer)){
@@ -153,11 +172,11 @@ final class EnvironmentRouteController {
         try{JSONObject value=new JSONObject().put("operation",operation).put("action","cancel");if(capability!=null)value.put("capability",capability);else value.put("cancelKey",cancelKey);sendPayload(16,value);}catch(Exception disconnected){/* The old broker revokes all local exports when the client dies. */}
         ImportCompletion callback=imports.remove(operation);if(callback!=null)callback.complete(false,"本地文件保存已取消");
     }
-    void importLocal(String operation,String capability,String cancelKey,String name,String mime,InputStream body,long expected,java.util.function.BooleanSupplier valid,ImportCompletion completion){
+    void importLocal(String operation,String capability,String cancelKey,String name,String mime,InputStream body,long expected,java.util.function.BooleanSupplier valid,AssetOrigin origin,ImportCompletion completion){
         LocalPipe copy=new LocalPipe(body);localPipes.put(operation,copy);ParcelFileDescriptor[] pipe=null;
         try{
             if(service==null||closed||expected < -1||expected>256L*1024*1024||!valid.getAsBoolean())throw new IOException("Local export unavailable");
-            pipe=ParcelFileDescriptor.createPipe();copy.writer=pipe[1];Bundle data=new Bundle();data.putString("operation",operation);data.putString("capability",capability);data.putString("name",name);data.putString("mime",mime);data.putLong("expectedLength",expected);data.putParcelable("pipe",pipe[0]);
+            pipe=ParcelFileDescriptor.createPipe();copy.writer=pipe[1];Bundle data=new Bundle();data.putString("operation",operation);data.putString("capability",capability);data.putString("name",name);data.putString("mime",mime);data.putLong("expectedLength",expected);data.putParcelable("pipe",pipe[0]);putAssetOrigin(data,origin);
             imports.put(operation,(success,message)->{localPipes.remove(operation);copy.cancel();completion.complete(success,message);});Message begin=Message.obtain(null,15);begin.replyTo=inbox;begin.setData(data);service.send(begin);pipe[0].close();
             LOCAL_FILE_IO.execute(()->{
                 boolean copied=false;

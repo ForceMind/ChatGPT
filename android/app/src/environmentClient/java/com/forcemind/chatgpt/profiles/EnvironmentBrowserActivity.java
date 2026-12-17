@@ -33,6 +33,7 @@ public class EnvironmentBrowserActivity extends ComponentActivity implements Env
         final List<File> pickerDirectories=new ArrayList<>();
         final LinkedHashMap<String,HistoryDocument> historyDocuments=new LinkedHashMap<>(8,.75f,true);
         WebExtension.Port port;Runnable saveTask;
+        AssetOrigin.Hint assetHint;
         Entry(WorkspaceState.Account a,WorkspaceState.Tab tab){accountId=a.id;storageId=a.storageId;tabId=tab.id;url=tab.url.equals(NavigationPolicy.HOME)?CIBuild.home():tab.url;session=new GeckoSession(new GeckoSessionSettings.Builder().contextId("studio-"+a.storageId).build());}
     }
     private static GeckoRuntime runtime;private static String runtimeEnvironment;private static EnvironmentRouteController processRoutes;
@@ -180,7 +181,7 @@ public class EnvironmentBrowserActivity extends ComponentActivity implements Env
                 if(!NavigationPolicy.internal(request.uri)&&!CIBuild.environmentUrl(request.uri)){if(e==ownerActivity.current)ownerActivity.external(request.uri);return GeckoResult.fromValue(AllowOrDeny.DENY);}
                 if(!request.uri.equals(e.url))e.requestedUrl=request.uri;return GeckoResult.fromValue(AllowOrDeny.ALLOW);
             }
-            @Override public void onLocationChange(GeckoSession session,String url,List<GeckoSession.PermissionDelegate.ContentPermission> permissions,Boolean gesture){EnvironmentBrowserActivity ownerActivity=target.get();if(ownerActivity==null||ownerActivity.destroyed){return;}if(url!=null&&!url.equals(e.committedUri)){if(ownerActivity.routes!=null)ownerActivity.routes.localExports.invalidated(e);e.committedUri=url;}if(url!=null&&(NavigationPolicy.internal(url)||CIBuild.environmentUrl(url))){e.requestedUrl=null;if(!url.equals(e.url))ownerActivity.navigation(e,url);}}
+            @Override public void onLocationChange(GeckoSession session,String url,List<GeckoSession.PermissionDelegate.ContentPermission> permissions,Boolean gesture){EnvironmentBrowserActivity ownerActivity=target.get();if(ownerActivity==null||ownerActivity.destroyed){return;}if(url!=null&&!url.equals(e.committedUri)){if(ownerActivity.routes!=null)ownerActivity.routes.localExports.invalidated(e);e.assetHint=null;e.committedUri=url;}if(url!=null&&(NavigationPolicy.internal(url)||CIBuild.environmentUrl(url))){e.requestedUrl=null;if(!url.equals(e.url))ownerActivity.navigation(e,url);}}
             @Override public void onCanGoBack(GeckoSession session,boolean value){e.canBack=value;EnvironmentBrowserActivity host=target.get();if(host!=null&&!host.destroyed)host.renderHeader();}
             @Override public void onCanGoForward(GeckoSession session,boolean value){e.canForward=value;EnvironmentBrowserActivity host=target.get();if(host!=null&&!host.destroyed)host.renderHeader();}
             @Override public GeckoResult<GeckoSession> onNewSession(GeckoSession session,String uri){EnvironmentBrowserActivity ownerActivity=target.get();if(ownerActivity==null||ownerActivity.destroyed){return GeckoResult.fromValue(null);}
@@ -459,6 +460,11 @@ public class EnvironmentBrowserActivity extends ComponentActivity implements Env
         }catch(Exception invalid){notice("目标账号或登录空间已改变，不能自动打开旧任务");}
     }
     private void external(String url){if(!NavigationPolicy.https(url)){notice("此链接无法在应用中打开");return;}new AlertDialog.Builder(this).setTitle("在外部浏览器打开？").setMessage(Uri.parse(url).getHost()).setPositiveButton("打开",(d,w)->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}catch(Exception error){notice("没有可用的外部浏览器");}}).setNegativeButton("取消",null).show();}
+    AssetOrigin downloadOrigin(Entry entry,String name){return downloadOrigin(entry,name,null);}
+    private AssetOrigin downloadOrigin(Entry entry,String name,String target){
+        AssetOrigin.Hint hint=entry.assetHint;entry.assetHint=null;
+        return hint==null||entry.sensitive?null:hint.match(entry.url,name,target);
+    }
     private void download(Entry e,WebResponse response){
         e.requestedUrl=null;e.loadingUrl=null;renderHeader();
         if(BuildConfig.ENVIRONMENT_TEST&&BuildConfig.ENVIRONMENT_NETWORK_TEST&&EnvironmentLocalExports.kind(response.uri)!=null)EnvironmentLocalExports.diagnostic("external-response body="+(response.body!=null)+" broker="+(routes!=null));
@@ -470,7 +476,7 @@ public class EnvironmentBrowserActivity extends ComponentActivity implements Env
         EnvironmentTransferController.Lease ticket=routes.transfers.claim(e,response.headers.get(EnvironmentTransferController.HEADER),response.uri);
         if(ticket==null){try{response.body.close();}catch(IOException ignored){}notice("此下载的原线路无法确认，请重新从页面发起");return;}
         e.activeTransfers++;renderHeader();
-        routes.importAsset(ticket,filename,type,response.body,expected,(success,message)->{
+        routes.importAsset(ticket,filename,type,response.body,expected,downloadOrigin(e,filename,response.uri),(success,message)->{
             e.activeTransfers=Math.max(0,e.activeTransfers-1);EnvironmentBrowserActivity activity=target.get();if(activity!=null&&!activity.destroyed){activity.renderHeader();activity.notice(message);}
         });
     }

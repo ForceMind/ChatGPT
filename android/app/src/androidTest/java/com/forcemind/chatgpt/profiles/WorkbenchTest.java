@@ -146,6 +146,76 @@ public class WorkbenchTest {
         values.clear();values.put(android.provider.MediaStore.Downloads.IS_PENDING,0);context.getContentResolver().update(uri,values,null,null);
     }
     private void assetEvidence(AssetLedger ledger,JSONObject asset,String name)throws Exception{try(InputStream input=Files.newInputStream(ledger.verifiedFile(asset.getString("id")).toPath())){encodedEvidence(name,asset.getString("mime"),input);}}
+    @Test public void downloadEntryAndManualBatchKeepTheAccountAndPrepareAllFiles() throws Exception {
+        AssetLedger ledger = new AssetLedger(context.getFilesDir(), account);
+        String first = ledger.importCopy(new ByteArrayInputStream(new byte[]{1}), "group-a.txt", "text/plain", "download", null).getString("id");
+        String second = ledger.importCopy(new ByteArrayInputStream(new byte[]{2}), "group-b.txt", "text/plain", "download", null).getString("id");
+        AssetLedger otherLedger = new AssetLedger(context.getFilesDir(), other);
+        String privateFile = otherLedger.importCopy(new ByteArrayInputStream(new byte[]{3}), "other-only.txt", "text/plain", "download", null).getString("id");
+
+        Intent intent = screen(AssetWorkbenchActivity.class).putExtra("assetDownloads", true);
+        try (ActivityScenario<AssetWorkbenchActivity> scene = ActivityScenario.launch(intent)) {
+            until(() -> {
+                android.view.accessibility.AccessibilityNodeInfo root = InstrumentationRegistry.getInstrumentation().getUiAutomation().getRootInActiveWindow();
+                if (root == null) return false;
+                for (android.view.accessibility.AccessibilityNodeInfo node : root.findAccessibilityNodeInfosByText("还没有下载任务")) {
+                    if (node.isVisibleToUser()) return true;
+                }
+                return false;
+            });
+            TransferTracker tracker=TransferTracker.get(context);
+            String operation=WorkspaceState.id();
+            AtomicReference<TransferTracker.Task> task=new AtomicReference<>();
+            AtomicBoolean cancelled=new AtomicBoolean(false);
+            scene.onActivity(activity->{
+                task.set(tracker.begin(account,operation,"partial.zip",100,null,()->cancelled.set(true)));
+                task.get().progress(64,100);
+            });
+            tapNative("暂停");
+            scene.onActivity(activity->assertTrue(task.get().snapshot().canResume));
+            tapNative("继续");
+            scene.onActivity(activity->{
+                assertTrue(task.get().snapshot().canPause);
+                assertFalse(tracker.cancelTransfer(other,operation));
+                assertTrue(tracker.cancelTransfer(account,operation));
+                assertTrue(cancelled.get());
+                tracker.finish(task.get(),null,false,null);
+            });
+            tapNative("未分类");
+            tapNative("group-a.txt");
+            tapNative("归入生成批次");
+            tapNative("新建批次");
+            tapNative("取消");
+            assertTrue(ledger.get(first).optString("batchId").isEmpty());
+
+            tapNative("group-a.txt");
+            tapNative("归入生成批次");
+            tapNative("新建批次");
+            tapNative("确认归组");
+            until(() -> !ledger.get(first).optString("batchId").isEmpty());
+            tapNative("未分类");
+            tapNative("group-b.txt");
+            tapNative("归入生成批次");
+            tapNative("group-a.txt · 1 个文件");
+            tapNative("确认归组");
+            until(() -> ledger.get(first).optString("batchId").equals(ledger.get(second).optString("batchId")));
+
+            tapNative("整组交给 GPT");
+            until(() -> {
+                android.view.accessibility.AccessibilityNodeInfo root = InstrumentationRegistry.getInstrumentation().getUiAutomation().getRootInActiveWindow();
+                if (root == null || root.findAccessibilityNodeInfosByText("选择附件（2）").isEmpty()) return false;
+                assertTrue(root.findAccessibilityNodeInfosByText("other-only.txt").isEmpty());
+                return true;
+            });
+            visibleDialogButton("新建对话并发送");
+            tapNative("取消");
+        }
+
+        assertTrue(otherLedger.get(privateFile).optString("batchId").isEmpty());
+        assertArrayEquals(new byte[]{1}, Files.readAllBytes(ledger.verifiedFile(first).toPath()));
+        assertArrayEquals(new byte[]{2}, Files.readAllBytes(ledger.verifiedFile(second).toPath()));
+    }
+
     @Test public void websiteShowsActualNativeAssetsWithExplicitDemoFiles()throws Exception{
         WorkspaceState state=new StateStore(context.getFilesDir()).load();state.current().name="演示账号";new StateStore(context.getFilesDir()).save(state);
         try(ActivityScenario<AssetWorkbenchActivity> scene=ActivityScenario.launch(screen(AssetWorkbenchActivity.class))){

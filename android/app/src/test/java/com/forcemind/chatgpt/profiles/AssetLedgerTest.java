@@ -15,6 +15,36 @@ public class AssetLedgerTest {
     private JSONObject put(AssetLedger ledger,String name,String text) throws Exception {
         return ledger.importCopy(new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8)),name,"text/plain","import",null);
     }
+    private JSONObject download(AssetLedger ledger,String answer,String chat) throws Exception {
+        return ledger.importCopy(new ByteArrayInputStream(answer.getBytes(StandardCharsets.UTF_8)),
+            "report.txt","text/plain","download",null,()->true,new AssetOrigin(chat,answer));
+    }
+    @Test public void sameAnswerSharesDirectoryWithoutOverwritingAndSurvivesRestart() throws Exception {
+        AssetLedger a=ledger(WorkspaceState.id()),b=ledger(WorkspaceState.id());
+        JSONObject x=download(a,"reply1","chat1"),y=download(a,"reply1","chat1");
+        String group=x.getString("batchId");
+        assertEquals(group,y.getString("batchId"));
+        assertEquals("report (2).txt",y.getString("name"));
+        assertNotEquals(group,download(a,"reply2","chat1").getString("batchId"));
+        assertNotEquals(group,download(a,"reply1","chat2").getString("batchId"));
+        assertNotEquals(group,download(b,"reply1","chat1").getString("batchId"));
+        JSONObject loose=put(a,"report.txt","loose");
+        assertFalse(loose.has("batchId"));
+        String id=loose.getString("id");
+        File original=a.verifiedFile(id);
+        assertThrows(IOException.class,()->a.group(id,b.list().get(0).getString("batchId")));
+        assertTrue(original.exists());
+        assertEquals(group,a.group(id,group));
+        assertFalse(original.exists());
+        AssetLedger again=ledger(a.accountId);
+        File first=again.verifiedFile(x.getString("id"));
+        assertEquals(first.getParentFile(),again.verifiedFile(id).getParentFile());
+        assertEquals(first.getParentFile(),again.verifiedFile(y.getString("id")).getParentFile());
+        assertEquals("loose",new String(Files.readAllBytes(again.verifiedFile(id).toPath()),StandardCharsets.UTF_8));
+        again.trash(id,true);again.remove(id);
+        assertTrue(first.exists());
+        assertThrows(IllegalArgumentException.class,()->new AssetOrigin("../unsafe","reply"));
+    }
     @Test public void copiesBytesAndPersistsDigestWithoutChangingOriginal() throws Exception {
         String account=WorkspaceState.id();AssetLedger ledger=ledger(account);
         File source=temporary.newFile("original.txt");Files.write(source.toPath(),"原件".getBytes(StandardCharsets.UTF_8));

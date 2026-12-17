@@ -38,6 +38,10 @@ final class NetworkDownload {
             if (!part.delete()) throw new java.io.IOException("上次未完成下载暂存无法清理");
     }
     static Handle start(Context context, NetworkSession session, NetworkSession.FileJob job, String address, String agent, Result callback) {
+        return start(context, session, job, address, agent, null, callback);
+    }
+    static Handle start(Context context, NetworkSession session, NetworkSession.FileJob job, String address, String agent,
+                        TransferTracker.Task task, Result callback) {
         Handle handle = new Handle(); job.download = handle;
         if (job.cancelled) handle.cancel();
         IO.execute(() -> {
@@ -64,20 +68,27 @@ final class NetworkDownload {
                             if (redirects >= 5 || location == null) throw new java.io.IOException("重定向无效或过多");
                             url = new URL(url, location); continue;
                         }
-                        if (status != 200 || request.getContentLengthLong() > AssetLedger.MAX_FILE) throw new java.io.IOException("文件响应不可用或过大");
+                        long expected = request.getContentLengthLong();
+                        if (status != 200 || expected > AssetLedger.MAX_FILE) throw new java.io.IOException("文件响应不可用或过大");
                         long received = 0;
+                        if (task != null) task.progress(0, expected);
                         try (InputStream input = request.getInputStream(); FileOutputStream output = new FileOutputStream(file)) {
-                            byte[] bytes = new byte[32768]; int n;
-                            while ((n = input.read(bytes)) != -1) {
+                            byte[] bytes = new byte[32768];
+                            while (true) {
+                                if (task != null) task.awaitReadable(() -> !handle.cancelled && job.valid());
+                                int count = input.read(bytes);
+                                if (count == -1) break;
                                 if (handle.cancelled || !job.valid()) throw new java.io.IOException("任务已取消");
-                                received += n; if (received > AssetLedger.MAX_FILE) throw new java.io.IOException("文件过大");
-                                output.write(bytes, 0, n);
+                                received += count;
+                                if (received > AssetLedger.MAX_FILE) throw new java.io.IOException("文件过大");
+                                output.write(bytes, 0, count);
+                                if (task != null) task.progress(received, expected);
                             }
                             output.getFD().sync();
                         }
-                        long expected = request.getContentLengthLong();
                         if (expected >= 0 && received != expected) throw new java.io.IOException("文件未完整接收");
                         if (handle.cancelled || !job.publishAllowed()) throw new java.io.IOException("文件归属已失效");
+                        if (task != null) task.processing(received);
                         break;
                     } finally { request.disconnect(); handle.connection = null; }
                 }

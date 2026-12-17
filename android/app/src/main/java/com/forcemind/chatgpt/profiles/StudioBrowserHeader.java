@@ -27,6 +27,9 @@ final class StudioBrowserHeader extends LinearLayout {
     private final TextView accountName, tabTitle, tabCount;
     private final GradientDrawable accountDot = new GradientDrawable();
     private final ImageButton refresh;
+    private final AssetCenterDownloadIcon transferIcon;
+    private String shownAccount="";
+    private Runnable unsubscribe;
     private String displayedColor = "";
     private boolean loading;
 
@@ -87,6 +90,15 @@ final class StudioBrowserHeader extends LinearLayout {
         tabSize.leftMargin = dp(4);
         addView(tabButton, tabSize);
 
+        transferIcon=new AssetCenterDownloadIcon(dp(22));
+        ImageButton downloads=icon("folder","下载管理");
+        downloads.setImageDrawable(transferIcon);
+        downloads.setOnClickListener(v->{
+            if(shownAccount.isEmpty())return;
+            context.startActivity(new android.content.Intent(context,AssetWorkbenchActivity.class)
+                .putExtra(AssetWorkbenchActivity.ACCOUNT,shownAccount).putExtra("assetDownloads",true));
+        });
+        addView(downloads,new LayoutParams(dp(48),StudioTypography.controlHeight(context)));
         refresh = icon("refresh", "刷新页面");
         refresh.setOnClickListener(v -> {
             if (loading) host.stop();
@@ -99,6 +111,17 @@ final class StudioBrowserHeader extends LinearLayout {
     }
 
     void render(WorkspaceState.Account owner, boolean loading, boolean pageActionsEnabled) {
+        if(!owner.id.equals(shownAccount)){
+            shownAccount=owner.id;
+            if(unsubscribe!=null){unsubscribe.run();unsubscribe=null;}
+            // Gecko runs in another process. Its progress is owned by the main-process asset activity.
+            if(!owner.isEnvironment()){
+                TransferTracker tracker=TransferTracker.get(getContext());
+                Runnable refreshProgress=()->transferIcon.setTransfers(tracker.list(shownAccount));
+                unsubscribe=tracker.subscribe(owner.id,refreshProgress);
+                refreshProgress.run();
+            }else transferIcon.setTransfers(java.util.Collections.emptyList());
+        }
         if (this.loading != loading) {
             this.loading = loading;
             refresh.setImageDrawable(new StudioIcon(loading ? "close" : "refresh"));
@@ -123,6 +146,19 @@ final class StudioBrowserHeader extends LinearLayout {
         }
     }
 
+    @Override protected void onDetachedFromWindow(){
+        if(unsubscribe!=null){unsubscribe.run();unsubscribe=null;}
+        super.onDetachedFromWindow();
+    }
+    @Override protected void onAttachedToWindow(){
+        super.onAttachedToWindow();
+        if(getContext() instanceof MainActivity&&unsubscribe==null&&!shownAccount.isEmpty()){
+            TransferTracker tracker=TransferTracker.get(getContext());
+            Runnable changed=()->transferIcon.setTransfers(tracker.list(shownAccount));
+            unsubscribe=tracker.subscribe(shownAccount,changed);
+            changed.run();
+        }
+    }
     private TextView text(Context context, int size) {
         TextView view = new TextView(context);
         StudioTypography.text(view, size);
