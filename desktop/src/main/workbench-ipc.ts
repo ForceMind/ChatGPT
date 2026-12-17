@@ -120,7 +120,6 @@ export function installWorkbenchIPC(host: WorkbenchHost): void {
       store = host.store();
     switch (action.type) {
       case 'classify':
-        if (process.platform !== 'win32') throw Error('当前平台不支持归组');
         await store.classify(
           profile.id,
           id,

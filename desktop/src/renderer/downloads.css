@@ -1,5 +1,5 @@
 
-.dl-trigger{display:grid;place-items:center;position:relative;flex:none;width:34px;height:34px;padding:0;border-radius:9px;app-region:no-drag}
+.dl-trigger{display:grid;place-items:center;position:relative;flex:none;width:34px;height:34px;padding:0;border-radius:9px;-webkit-app-region:no-drag;app-region:no-drag}
 .dl-trigger:hover,.dl-trigger[aria-expanded=true]{background:#eaeaea}
 .dl-trigger small{position:absolute;right:-4px;top:-2px;border-radius:12px;min-width:16px;padding:0 3px;background:#222;color:white;font:11px/16px "Segoe UI"}
 .dl-unbounded{transform-origin:center;animation:dlspin 1.5s linear infinite}

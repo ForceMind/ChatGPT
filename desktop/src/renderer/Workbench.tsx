@@ -33,7 +33,6 @@ export function Workbench({
       state.profiles,
       state.panel,
       {
-        windows: state.platform === 'win32',
         close: () => callbacks.current.close(),
         panel: (p) => callbacks.current.panel(p),
         notice: (text) => callbacks.current.notice(text),

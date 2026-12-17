@@ -204,8 +204,8 @@ test('desktop real download, account-scoped assets, safe HTML and full capabilit
   }
 });
 
-test('Windows download popover, answer folders, selection and manual assignment use a disposable account', async () => {
-  test.skip(process.platform !== 'win32');
+test('desktop download popover, answer folders, selection and manual assignment use a disposable account', async () => {
+  test.skip(!['darwin', 'win32'].includes(process.platform));
   const data = mkdtempSync(path.join(os.tmpdir(), 'studio-asset-flow-'));
   let app: ElectronApplication | undefined;
   let finishTransfer: (() => void) | undefined;

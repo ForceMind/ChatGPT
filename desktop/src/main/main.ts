@@ -794,12 +794,10 @@ function configureSession(profileId: string): Session {
           answerId: matched?.id
         };
       },
-      tick: windowsStartup
-        ? (asset) => {
-            if (win && !win.isDestroyed() && activeProfile().id === profileId)
-              win.webContents.send('assets:transfer', tracker.describe(asset));
-          }
-        : undefined,
+      tick: (asset) => {
+        if (win && !win.isDestroyed() && activeProfile().id === profileId)
+          win.webContents.send('assets:transfer', tracker.describe(asset));
+      },
       changed: (asset) => {
         assetsChanged(profileId);
         if (asset.status === 'ready')
@@ -995,14 +993,14 @@ function ensureView(tab: Tab): WebContentsView {
   const view = new WebContentsView({
     webPreferences: {
       ...secureWebPreferences(tab.profileId),
-      ...(windowsStartup ? { preload: path.join(__dirname, 'answer-preload.cjs') } : {})
+      ...(desktopWorkspace ? { preload: path.join(__dirname, 'answer-preload.cjs') } : {})
     }
   });
   views.set(tab.id, view);
   win!.contentView.addChildView(view);
   view.setBackgroundColor('#ffffff');
   const c = view.webContents;
-  if (windowsStartup) {
+  if (desktopWorkspace) {
     c.on('ipc-message', (event, channel, id, href, name) => {
       if (
         channel !== 'asset:answer' ||
@@ -2061,7 +2059,7 @@ function installIPC(): void {
       openChat: (id, url, answerId) => {
         panel = undefined;
         createTab(id, url);
-        if (answerId && windowsStartup) {
+        if (answerId) {
           const contents = views.get(activeProfile().activeTabId)?.webContents;
           contents?.once('did-finish-load', () => {
             if (

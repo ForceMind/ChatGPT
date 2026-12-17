@@ -518,7 +518,7 @@ function App() {
             </button>
           </>
         )}
-        {state.platform === 'win32' && !state.recoveryAccess?.blocking && (
+        {desktopWorkspaceEnabled(state.platform) && !state.recoveryAccess?.blocking && (
           <DownloadMenu
             key={profile.id}
             profile={profile.id}

@@ -70,7 +70,6 @@ function message(error: unknown): string {
   );
 }
 type ViewOptions = {
-  windows: boolean;
   close: () => void;
   panel: (panel: WorkbenchPanel) => void;
   notice: (text: string) => void;
@@ -89,7 +88,7 @@ export class WorkbenchUI {
   private group?: string;
   private offTick?: () => void;
   private get nav() {
-    return this.options.windows ? [filters[0], ...extraFilters, ...filters.slice(1)] : filters;
+    return [filters[0], ...extraFilters, ...filters.slice(1)];
   }
   private get grouped() {
     return this.filter === 'groups' || this.filter === 'conversations';
@@ -535,15 +534,14 @@ export class WorkbenchUI {
       );
     });
     this.unsubscribeJobs = api.subscribeHandoffs(() => void this.refreshJobs());
-    if (options.windows)
-      this.offTick = api.onTransfer((a) => {
-        if (a.profileId !== this.profile.id) return;
-        const current = this.assets.find((x) => x.id === a.id);
-        if (current && running(current)) {
-          Object.assign(current, a);
-          updateMeter(this.root, a);
-        }
-      });
+    this.offTick = api.onTransfer((a) => {
+      if (a.profileId !== this.profile.id) return;
+      const current = this.assets.find((x) => x.id === a.id);
+      if (current && running(current)) {
+        Object.assign(current, a);
+        updateMeter(this.root, a);
+      }
+    });
     this.unsubscribe = api.subscribe((id) => {
       if (id === this.profile.id) void this.reload();
     });
@@ -819,7 +817,7 @@ export class WorkbenchUI {
       ready = asset.status === 'ready' && !asset.trashedAt;
     this.html(
       '#asset-detail',
-      `<div class="detail-topline"><span>文件详情</span><button class="icon-button" data-action="preview" aria-label="展开预览" ${ready ? '' : 'disabled'}>${icon('expand')}</button></div><div class="detail-preview" id="wb-detail-content" tabindex="0" role="button" data-action="preview" aria-label="预览 ${esc(asset.name)}">${this.thumb(asset)}</div><h3 class="detail-name">${esc(asset.name)}</h3><div class="detail-tags">${asset.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>${asset.trashedAt ? '<button class="primary" data-action="restore-current">恢复这个文件</button>' : `<div class="detail-primary-actions"><button class="primary" data-action="send-current" ${ready ? '' : 'disabled'}><span class="inline-icon">${icon('sparkles')}</span>交给 GPT</button><button class="secondary" data-action="convert-current" ${ready ? '' : 'disabled'}><span class="inline-icon">${icon('convert')}</span>转换格式</button></div>`}<div class="detail-properties"><div class="property-row"><span>状态</span><span>${esc(statusName[asset.status])}</span></div><div class="property-row"><span>格式</span><span>${esc(asset.mime)}</span></div><div class="property-row"><span>大小</span><span>${size(asset.status === 'ready' ? asset.size : asset.receivedBytes)}${asset.totalBytes && asset.status !== 'ready' ? ' / ' + size(asset.totalBytes) : ''}</span></div><div class="property-row"><span>所属账号</span><span>${esc(this.profile.name)}</span></div><div class="property-row"><span>来源</span><span>${asset.source.conversationURL ? `<button class="source-link" data-action="source">${esc(asset.source.title || 'ChatGPT 对话')} ↗</button>` : esc(asset.source.kind === 'import' ? '手动导入' : asset.source.title || '网页下载')}</span></div><div class="property-row"><span>添加时间</span><span>${new Date(asset.createdAt).toLocaleString('zh-CN')}</span></div>${parent ? `<div class="property-row"><span>原件</span><span><button class="source-link" data-parent="${parent.id}">${esc(parent.name)}</button></span></div>` : ''}</div>${asset.error ? `<p class="stage-notice">${esc(asset.error)}</p>` : ''}<div class="detail-section-title">整理标记<button data-action="edit-tags">编辑</button></div><div class="detail-tags">${asset.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join('') || '<span class="tag">尚未添加标签</span>'}</div>${this.options.windows && this.filter === 'unclassified' ? `<button class="primary" data-dl="classify" data-id="${asset.id}">归入生成批次</button>` : ''}${this.options.windows && asset.active ? meter(asset) : ''}${(!this.options.windows || asset.active) && ['downloading', 'paused', 'interrupted'].includes(asset.status) ? `<div class="detail-small-actions"><button data-action="download-${asset.status === 'downloading' ? 'pause' : 'resume'}">${asset.status === 'downloading' ? '暂停' : '继续'}</button><button data-action="download-cancel">取消下载</button></div>` : ''}<div class="detail-small-actions"><button data-action="rename">${icon('edit')}重命名</button><button data-action="reveal">${icon('folder')}${navigator.platform.startsWith('Win') ? '在资源管理器显示' : '在访达显示'}</button><button data-action="trash-current">${icon('trash')}${asset.trashedAt ? '恢复' : '回收站'}</button></div><div class="detail-small-actions"><button data-action="export">${icon('download')}另存为</button></div>`
+      `<div class="detail-topline"><span>文件详情</span><button class="icon-button" data-action="preview" aria-label="展开预览" ${ready ? '' : 'disabled'}>${icon('expand')}</button></div><div class="detail-preview" id="wb-detail-content" tabindex="0" role="button" data-action="preview" aria-label="预览 ${esc(asset.name)}">${this.thumb(asset)}</div><h3 class="detail-name">${esc(asset.name)}</h3><div class="detail-tags">${asset.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>${asset.trashedAt ? '<button class="primary" data-action="restore-current">恢复这个文件</button>' : `<div class="detail-primary-actions"><button class="primary" data-action="send-current" ${ready ? '' : 'disabled'}><span class="inline-icon">${icon('sparkles')}</span>交给 GPT</button><button class="secondary" data-action="convert-current" ${ready ? '' : 'disabled'}><span class="inline-icon">${icon('convert')}</span>转换格式</button></div>`}<div class="detail-properties"><div class="property-row"><span>状态</span><span>${esc(statusName[asset.status])}</span></div><div class="property-row"><span>格式</span><span>${esc(asset.mime)}</span></div><div class="property-row"><span>大小</span><span>${size(asset.status === 'ready' ? asset.size : asset.receivedBytes)}${asset.totalBytes && asset.status !== 'ready' ? ' / ' + size(asset.totalBytes) : ''}</span></div><div class="property-row"><span>所属账号</span><span>${esc(this.profile.name)}</span></div><div class="property-row"><span>来源</span><span>${asset.source.conversationURL ? `<button class="source-link" data-action="source">${esc(asset.source.title || 'ChatGPT 对话')} ↗</button>` : esc(asset.source.kind === 'import' ? '手动导入' : asset.source.title || '网页下载')}</span></div><div class="property-row"><span>添加时间</span><span>${new Date(asset.createdAt).toLocaleString('zh-CN')}</span></div>${parent ? `<div class="property-row"><span>原件</span><span><button class="source-link" data-parent="${parent.id}">${esc(parent.name)}</button></span></div>` : ''}</div>${asset.error ? `<p class="stage-notice">${esc(asset.error)}</p>` : ''}<div class="detail-section-title">整理标记<button data-action="edit-tags">编辑</button></div><div class="detail-tags">${asset.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join('') || '<span class="tag">尚未添加标签</span>'}</div>${this.filter === 'unclassified' ? `<button class="primary" data-dl="classify" data-id="${asset.id}">归入生成批次</button>` : ''}${asset.active ? meter(asset) : ''}${asset.active && ['downloading', 'paused', 'interrupted'].includes(asset.status) ? `<div class="detail-small-actions"><button data-action="download-${asset.status === 'downloading' ? 'pause' : 'resume'}">${asset.status === 'downloading' ? '暂停' : '继续'}</button><button data-action="download-cancel">取消下载</button></div>` : ''}<div class="detail-small-actions"><button data-action="rename">${icon('edit')}重命名</button><button data-action="reveal">${icon('folder')}${navigator.platform.startsWith('Win') ? '在资源管理器显示' : '在访达显示'}</button><button data-action="trash-current">${icon('trash')}${asset.trashedAt ? '恢复' : '回收站'}</button></div><div class="detail-small-actions"><button data-action="export">${icon('download')}另存为</button></div>`
     );
     if (asset.source.kind === 'conversion' && asset.status === 'processing') {
       const cancel = document.createElement('button');
@@ -1425,13 +1423,7 @@ export class WorkbenchUI {
     }
     const filter = element.closest<HTMLElement>('[data-filter]');
     if (filter) {
-      if (this.options.windows) {
-        this.changeCategory(filter.dataset.filter!);
-        return;
-      }
-      this.filter = filter.dataset.filter!;
-      this.checked.clear();
-      this.renderAssets();
+      this.changeCategory(filter.dataset.filter!);
       return;
     }
     const libraryFilter = element.closest<HTMLElement>('[data-library-filter]');
@@ -1567,7 +1559,7 @@ export class WorkbenchUI {
     }
     if (action.startsWith('download-')) {
       const asset = this.current();
-      if (this.options.windows && action === 'download-cancel' && !window.confirm('取消这项下载？')) return;
+      if (action === 'download-cancel' && !window.confirm('取消这项下载？')) return;
       if (asset) await this.act({ type: action.slice(9) as 'pause' | 'resume' | 'cancel', id: asset.id });
       return;
     }

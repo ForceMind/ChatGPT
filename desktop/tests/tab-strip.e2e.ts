@@ -113,9 +113,14 @@ test('narrow tab strip scrolls both ways and switches side-menu tabs without rel
         const traffic = titlebar.querySelector('.traffic-space')!.getBoundingClientRect();
         const tabs = titlebar.querySelector('.tab-strip')!.getBoundingClientRect();
         const drag = titlebar.querySelector('.drag-space')!;
+        const download = titlebar.querySelector('.dl-trigger')!;
+        const dragBounds = drag.getBoundingClientRect();
+        const downloadBounds = download.getBoundingClientRect();
         return {
           trafficReserved: traffic.width >= 80 && tabs.left >= traffic.right,
-          dragWidth: drag.getBoundingClientRect().width,
+          dragWidth: dragBounds.width,
+          downloadVisible: downloadBounds.left >= dragBounds.right && downloadBounds.right <= innerWidth,
+          downloadRegion: getComputedStyle(download).getPropertyValue('-webkit-app-region'),
           dragRegion: getComputedStyle(drag).getPropertyValue('-webkit-app-region')
         };
       });
@@ -130,6 +135,8 @@ test('narrow tab strip scrolls both ways and switches side-menu tabs without rel
       expect(controls.trafficReserved).toBe(true);
       expect(controls.dragWidth).toBeGreaterThanOrEqual(32);
       expect(controls.dragRegion).toBe('drag');
+      expect(controls.downloadVisible).toBe(true);
+      expect(controls.downloadRegion).toBe('no-drag');
     } else {
       const controls = await shell.locator('.titlebar').evaluate((titlebar) => {
         const tabs = titlebar.querySelector('.tab-strip')!.getBoundingClientRect();
