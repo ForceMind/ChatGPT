@@ -1,0 +1,32 @@
+{
+  "schema": 1,
+  "version": "2026.12.17",
+  "sourceCommit": "b48cb4f37538b6b221141c8563966661a9c8dec9",
+  "release": "https://github.com/ForceMind/ChatGPT/releases/tag/v2026.12.17",
+  "releaseID": 485813228,
+  "publishedAt": "2026-12-17T04:09:41Z",
+  "prerelease": false,
+  "platform": "macos",
+  "artifacts": [
+    {
+      "url": "https://github.com/ForceMind/ChatGPT/releases/download/v2026.12.17/ChatGPT-Studio-2026.12.17-mac-arm64.dmg",
+      "size": 155146214,
+      "sha256": "ad507bf388c59d3c173fbd1ff779a1c529390eed50f3b2c24fbbeaff4fb987e9"
+    },
+    {
+      "url": "https://github.com/ForceMind/ChatGPT/releases/download/v2026.12.17/ChatGPT-Studio-2026.12.17-mac-arm64.zip",
+      "size": 155113287,
+      "sha256": "ac7fad39f76da06a420d89338b2f10cc4ba7b77dbc8dc93b94a4bde4113edadd"
+    },
+    {
+      "url": "https://github.com/ForceMind/ChatGPT/releases/download/v2026.12.17/ChatGPT-Profiles-2026.12.17-mac-arm64.zip",
+      "size": 155231362,
+      "sha256": "8ab541fe0b1b725deaa3274ec99ea5176d86fe7c44db66c566451a87b3b84363"
+    }
+  ],
+  "checks": {
+    "regression": 49971773279,
+    "release": 49971831209,
+    "signing": "ad-hoc, not notarized"
+  }
+}
