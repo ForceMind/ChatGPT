@@ -109,7 +109,13 @@
 }
 @media (max-width: 900px) {
   .titlebar { gap: 5px; }
-  .workspace[data-platform=win32] .titlebar:has(.library-toggle) { gap: 2px; }
+  /* The transfer layout already uses 2px gaps. Recover 20px from the
+     update indicator while retaining its progress bar and percentage. */
+  .workspace[data-platform=win32] .titlebar:has(.library-toggle) .update-status-button {
+    flex: 0 0 76px;
+    min-width: 76px;
+    padding-inline: 3px;
+  }
   .current-account { min-width: 106px; max-width: 124px; }
   .workspace-action { padding-inline: 6px; }
   .titlebar:has(.update-status-button) .workspace-action {
