@@ -472,7 +472,17 @@ public class WorkbenchTest {
     private void nativeMenu(ActivityScenario<MainActivity> scene){scene.onActivity(a->{View menu=description(a.getWindow().getDecorView(),"更多功能");assertNotNull(menu);assertTrue(menu.performClick());});}
     private void tapContaining(String text)throws Exception{until(()->{android.view.accessibility.AccessibilityNodeInfo root=InstrumentationRegistry.getInstrumentation().getUiAutomation().getRootInActiveWindow();if(root==null)return false;for(android.view.accessibility.AccessibilityNodeInfo node:root.findAccessibilityNodeInfosByText(text)){if(node.getText()!=null&&node.getText().toString().contains(text)){tapNode(node);return true;}}return false;});}
     private String pageValue(ActivityScenario<MainActivity> scene,String script)throws Exception{
-        AtomicReference<String> value=new AtomicReference<>();scene.onActivity(a->{WebView web=a.recoveryCurrentWeb();assertNotNull(web);web.evaluateJavascript(script,value::set);});until(()->value.get()!=null);return String.valueOf(new JSONTokener(value.get()).nextValue());
+        AtomicReference<String> value=new AtomicReference<>();
+        AtomicBoolean issued=new AtomicBoolean();
+        until(()->{
+            scene.onActivity(a->{
+                WebView web=a.recoveryCurrentWeb();
+                if(web==null||!issued.compareAndSet(false,true))return;
+                assertNotNull(web);
+                web.evaluateJavascript(script,value::set);
+            });
+            return value.get()!=null;
+        });return String.valueOf(new JSONTokener(value.get()).nextValue());
     }
     private JSONObject recoveryPage(ActivityScenario<MainActivity> scene)throws Exception{return new JSONObject(pageValue(scene,"JSON.stringify((function(){var e=document.querySelector('#prompt-textarea'),s=document.querySelector('#reading');return {ready:!!e,draft:e?(e.tagName==='TEXTAREA'?e.value:e.innerText):'',scroll:s?s.scrollTop:0,owner:window.fixtureOwner,mark:window.fixtureMark||'',sent:window.sentCount||0};})())"));}
     private void recoveryWorkspace()throws Exception{WorkspaceState state=WorkspaceFiles.read(context.getFilesDir());state.activeAccount=account;state.find(account).current().url="https://chatgpt.com/c/recovery-fixture";new StateStore(context.getFilesDir()).save(state);}

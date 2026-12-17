@@ -118,12 +118,43 @@ final class AssetLedger {
 
     private void publishFile(JSONObject ledger,JSONObject item,File from) throws Exception {
         File to=stored(item);
-        // Same-volume link is exclusive. Keep the old name until the new index is durable.
-        Files.createLink(to.toPath(),from.toPath());
-        try { write(ledger); }
-        catch(Exception failure){ Files.deleteIfExists(to.toPath()); throw failure; }
-        try { Files.deleteIfExists(from.toPath()); }
-        catch(IOException ignored){ recoveryNotice="归档完成，原副本未能移除。"; }
+        // Android SELinux denies hard links. Never replace an existing destination.
+        if (from.getName().endsWith(".part")) {
+            Files.move(from.toPath(),to.toPath());
+            try { write(ledger); }
+            catch(Exception failure){ Files.deleteIfExists(to.toPath()); throw failure; }
+            return;
+        }
+        // A manual assignment must leave the original readable until its new index is durable.
+        boolean created=false;
+        try {
+            try (FileChannel input=FileChannel.open(from.toPath(),StandardOpenOption.READ,LinkOption.NOFOLLOW_LINKS);
+                 FileChannel output=FileChannel.open(to.toPath(),StandardOpenOption.CREATE_NEW,StandardOpenOption.WRITE,LinkOption.NOFOLLOW_LINKS)){
+                created=true;
+                ByteBuffer buffer=ByteBuffer.allocate(65536);
+                MessageDigest hash=MessageDigest.getInstance("SHA-256");
+                while(input.read(buffer)!=-1){
+                    buffer.flip();
+                    hash.update(buffer.asReadOnlyBuffer());
+                    while(buffer.hasRemaining())output.write(buffer);
+                    buffer.clear();
+                }
+                StringBuilder digest=new StringBuilder();
+                for(byte b:hash.digest())digest.append(String.format(Locale.ROOT,"%02x",b&255));
+                if(output.size()!=item.getLong("size")||!digest.toString().equals(item.getString("sha256")))
+                    throw new IOException("文件已改变，未移动原件");
+                output.force(true);
+            }
+            write(ledger);
+        } catch(Exception failure){
+            if(created) Files.deleteIfExists(to.toPath());
+            throw failure;
+        }
+        try {
+            // The backup must resolve the new path before the old copy can be removed.
+            atomic(backup,bytes(index));
+            Files.deleteIfExists(from.toPath());
+        } catch(Exception retained){ recoveryNotice="归档完成，原副本未能移除。"; }
     }
 
     String group(String id,String target) throws Exception {

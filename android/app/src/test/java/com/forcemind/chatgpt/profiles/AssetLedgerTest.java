@@ -41,6 +41,12 @@ public class AssetLedgerTest {
         assertEquals(first.getParentFile(),again.verifiedFile(id).getParentFile());
         assertEquals(first.getParentFile(),again.verifiedFile(y.getString("id")).getParentFile());
         assertEquals("loose",new String(Files.readAllBytes(again.verifiedFile(id).toPath()),StandardCharsets.UTF_8));
+        JSONObject changed=put(again,"changed.txt","before");
+        File edited=again.verifiedFile(changed.getString("id"));
+        Files.write(edited.toPath(),"after".getBytes(StandardCharsets.UTF_8));
+        assertThrows(IOException.class,()->again.group(changed.getString("id"),group));
+        assertTrue(edited.exists());
+        assertFalse(again.get(changed.getString("id")).has("batchId"));
         again.trash(id,true);again.remove(id);
         assertTrue(first.exists());
         assertThrows(IllegalArgumentException.class,()->new AssetOrigin("../unsafe","reply"));
