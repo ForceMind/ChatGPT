@@ -109,6 +109,7 @@
 }
 @media (max-width: 900px) {
   .titlebar { gap: 5px; }
+  .workspace[data-platform=win32] .titlebar:has(.library-toggle) { gap: 2px; }
   .current-account { min-width: 106px; max-width: 124px; }
   .workspace-action { padding-inline: 6px; }
   .titlebar:has(.update-status-button) .workspace-action {
