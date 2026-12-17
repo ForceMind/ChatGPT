@@ -146,6 +146,11 @@ public class WorkbenchTest {
         values.clear();values.put(android.provider.MediaStore.Downloads.IS_PENDING,0);context.getContentResolver().update(uri,values,null,null);
     }
     private void assetEvidence(AssetLedger ledger,JSONObject asset,String name)throws Exception{try(InputStream input=Files.newInputStream(ledger.verifiedFile(asset.getString("id")).toPath())){encodedEvidence(name,asset.getString("mime"),input);}}
+    private void tapBatchControl(String label) throws Exception {
+        tapNative(label);
+        InstrumentationRegistry.getInstrumentation().getUiAutomation().waitForIdle(350, 10000);
+    }
+
     @Test public void downloadEntryAndManualBatchKeepTheAccountAndPrepareAllFiles() throws Exception {
         AssetLedger ledger = new AssetLedger(context.getFilesDir(), account);
         String first = ledger.importCopy(new ByteArrayInputStream(new byte[]{1}), "group-a.txt", "text/plain", "download", null).getString("id");
@@ -171,9 +176,9 @@ public class WorkbenchTest {
                 task.set(tracker.begin(account,operation,"partial.zip",100,null,()->cancelled.set(true)));
                 task.get().progress(64,100);
             });
-            tapNative("暂停");
+            tapBatchControl("暂停");
             scene.onActivity(activity->assertTrue(task.get().snapshot().canResume));
-            tapNative("继续");
+            tapBatchControl("继续");
             scene.onActivity(activity->{
                 assertTrue(task.get().snapshot().canPause);
                 assertFalse(tracker.cancelTransfer(other,operation));
@@ -181,26 +186,32 @@ public class WorkbenchTest {
                 assertTrue(cancelled.get());
                 tracker.finish(task.get(),null,false,null);
             });
-            tapNative("未分类");
-            tapNative("group-a.txt");
-            tapNative("归入生成批次");
-            tapNative("新建批次");
-            tapNative("取消");
+            tapBatchControl("未分类");
+            tapBatchControl("group-a.txt");
+            tapBatchControl("归入生成批次");
+            tapBatchControl("新建批次");
+            // Both the picker and the confirmation have a Cancel button.
+            until(() -> {
+                android.view.accessibility.AccessibilityNodeInfo root = InstrumentationRegistry.getInstrumentation().getUiAutomation().getRootInActiveWindow();
+                return root != null && !root.findAccessibilityNodeInfosByText("确认归组").isEmpty();
+            });
+            visibleDialogButton("取消");
+            tapBatchControl("取消");
             assertTrue(ledger.get(first).optString("batchId").isEmpty());
 
-            tapNative("group-a.txt");
-            tapNative("归入生成批次");
-            tapNative("新建批次");
-            tapNative("确认归组");
+            tapBatchControl("group-a.txt");
+            tapBatchControl("归入生成批次");
+            tapBatchControl("新建批次");
+            tapBatchControl("确认归组");
             until(() -> !ledger.get(first).optString("batchId").isEmpty());
-            tapNative("未分类");
-            tapNative("group-b.txt");
-            tapNative("归入生成批次");
-            tapNative("group-a.txt · 1 个文件");
-            tapNative("确认归组");
+            tapBatchControl("未分类");
+            tapBatchControl("group-b.txt");
+            tapBatchControl("归入生成批次");
+            tapBatchControl("group-a.txt · 1 个文件");
+            tapBatchControl("确认归组");
             until(() -> ledger.get(first).optString("batchId").equals(ledger.get(second).optString("batchId")));
 
-            tapNative("整组交给 GPT");
+            tapBatchControl("整组交给 GPT");
             until(() -> {
                 android.view.accessibility.AccessibilityNodeInfo root = InstrumentationRegistry.getInstrumentation().getUiAutomation().getRootInActiveWindow();
                 if (root == null || root.findAccessibilityNodeInfosByText("选择附件（2）").isEmpty()) return false;
@@ -208,7 +219,7 @@ public class WorkbenchTest {
                 return true;
             });
             visibleDialogButton("新建对话并发送");
-            tapNative("取消");
+            tapBatchControl("取消");
         }
 
         assertTrue(otherLedger.get(privateFile).optString("batchId").isEmpty());

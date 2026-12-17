@@ -1,6 +1,6 @@
-# Windows 资产中心 2.0 与桌面路线图
+# 三端资产中心 2.0 与后续路线图
 
-Windows 交互线稿已确认。本次开发基于 36759a9，本次发布范围为 Windows x64。沿用网页会话、账号隔离、现有资产索引和发送任务。
+Windows 交互线稿已确认。首批基于 36759a9 发布 Windows x64，后续 macOS 和 Android 的验收记录见下文。沿用网页会话、账号隔离、现有资产索引和发送任务。
 
 ## 本次交付与验收
 
@@ -25,7 +25,7 @@ Windows 交互线稿已确认。本次开发基于 36759a9，本次发布范围�
 
 1. [视觉效果图](images/assets-v2-platforms-proposal.png)已确认。左侧为 macOS 的生成批次，右侧为 Android 的下载管理。文件名、大小和进度为示例。白色用于内容，浅灰区分选中项和次要操作，黑色强调主要操作和进度，小色点仅标记账号。暂停和失败需有文字说明。
 2. [交互线稿](images/assets-v2-platforms-wireflow.png)已确认。macOS 已接入共享实现，Android 已接入 WebView 和 Gecko 的传输与归档。Android 在应用私有目录中按批次分目录，旧记录继续原位读取。暂停只保留有效的原连接，不保存下载链接和登录凭据。Mac 顶栏圆环打开最近任务，Android 从圆环进入下载页。来源可确认时按账号、会话、回答归档，无法确认则保留在未分类，用户确认后才移动。仅可续传的任务提供继续。整组发送前可调整附件，跨账号须明确确认，等待网页确认时不自动重发。
-3. [Mac 桌面检查](https://github.com/ForceMind/ChatGPT/actions/runs/49969971268)通过。首轮 Mac 隔离测试发现存储层未启用归组，以及下载按钮挤占窄窗标签宽度。[修复版回归](https://github.com/ForceMind/ChatGPT/actions/runs/49971773279) 40 项通过、7 项跳过，两条原断言均通过。[macOS 2026.12.17](https://github.com/ForceMind/ChatGPT/releases/tag/v2026.12.17) 已发布，安装包和兼容更新包摘要已核对。Android 升级测试通过，工作台设备验收待完成。验证下载进度与控制、同账号同回答归档、同名保护、手动归组、整组发送及账号隔离。核对安装升级和现有数据保留，区分合成与真实网页结果。
+3. [Mac 桌面检查](https://github.com/ForceMind/ChatGPT/actions/runs/49969971268)通过。首轮 Mac 隔离测试发现存储层未启用归组，以及下载按钮挤占窄窗标签宽度。[修复版回归](https://github.com/ForceMind/ChatGPT/actions/runs/49971773279) 40 项通过、7 项跳过，两条原断言均通过。[macOS 2026.12.17](https://github.com/ForceMind/ChatGPT/releases/tag/v2026.12.17) 已发布，安装包和兼容更新包摘要已核对。Android 归档改用应用私有目录内的文件移动，避免设备拒绝建立硬链接。手机工作台 22 项通过。旧筛选误跑的 5 项网络测试要求专用测试包，独立保留。工作台模式已统一手机和平板筛选。[Android 9 与 15 升级](https://github.com/ForceMind/ChatGPT/actions/runs/49973786888)、[账号切换、恢复和附件发送](https://github.com/ForceMind/ChatGPT/actions/runs/49974246173)均通过。原证书签名已核验。设备测试使用模拟器和合成数据，未使用真实账号发送消息。
 4. 验收后发布 macOS 和 Android，更新官网、里程碑和各端更新清单，核对三端下载入口及客户端可发现的版本。
 
 ## 后续路线图
