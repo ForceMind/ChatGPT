@@ -95,6 +95,18 @@
 .recovery-actions{flex-wrap:wrap}.recovery-banner{max-width:calc(100% - 32px);font-size:var(--studio-type-small);line-height:1.6}
 @media(max-width:1000px){.drag-space{min-width:32px}.current-account{min-width:124px;max-width:150px}}
 
+/* Leave room for three tabs beside the Windows library and the native caption buttons. */
+@media (max-width: 1100px) {
+  .workspace[data-platform=win32] .titlebar:has(.library-toggle) { gap: 5px; }
+  .workspace[data-platform=win32] .titlebar:has(.library-toggle) .workspace-action {
+    width: 32px;
+    padding: 0;
+    gap: 0;
+    font-size: 0;
+    justify-content: center;
+  }
+  .workspace[data-platform=win32] .titlebar:has(.library-toggle) .current-account { min-width: 106px; max-width: 106px; }
+}
 @media (max-width: 900px) {
   .titlebar { gap: 5px; }
   .current-account { min-width: 106px; max-width: 124px; }
