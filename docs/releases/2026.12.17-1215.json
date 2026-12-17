@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "version": "2026.12.17-1215",
+  "sourceCommit": "fa5e73a05440cd47fa1a95370bf1a7e46ee831a4",
+  "release": "https://github.com/ForceMind/ChatGPT/releases/tag/v2026.12.17-1215",
+  "releaseID": 485839663,
+  "publishedAt": "2026-12-17T05:09:41Z",
+  "prerelease": false,
+  "platform": "android",
+  "artifacts": [
+    {
+      "url": "https://github.com/ForceMind/ChatGPT/releases/download/v2026.12.17-1215/ChatGPT-Studio-2026.12.17-1215-android-arm64.apk",
+      "size": 228778869,
+      "sha256": "0109cd78718e6903f642ee9df878416488449dc925163efbd491e39d52b80e82"
+    }
+  ],
+  "checks": {
+    "upgrade": 49973786888,
+    "workbench": 49978894187,
+    "recovery": 49974246173,
+    "productionSignatureVerified": true,
+    "physicalDeviceTested": false
+  }
+}
