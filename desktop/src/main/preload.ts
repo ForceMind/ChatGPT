@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { Bridge, Command, Snapshot } from '../shared/model';
 const bridge: Bridge = {
+  library: (profileId, request) => ipcRenderer.invoke('library:request', profileId, request),
   snapshot: () => ipcRenderer.invoke('profiles:snapshot'),
   command: (command: Command) => ipcRenderer.invoke('profiles:command', command),
   subscribe: (handler) => {

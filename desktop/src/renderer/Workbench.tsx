@@ -24,7 +24,7 @@ export function Workbench({
   const callbacks = useRef({ close, panel, notice });
   callbacks.current = { close, panel, notice };
   useEffect(() => {
-    if (!root.current || !state.panel) return;
+    if (!root.current || !state.panel || state.panel === 'library') return;
     const profile = state.profiles.find((p) => p.id === state.activeProfileId)!;
     controller.current = new WorkbenchUI(
       root.current,
@@ -61,7 +61,7 @@ export function Workbench({
   const profileSignature = state.profiles.map((p) => `${p.id}:${p.name}:${p.color}`).join('|');
   useEffect(() => {
     const profile = state.profiles.find((p) => p.id === state.activeProfileId)!;
-    if (state.panel) controller.current?.update(profile, state.profiles, state.panel);
+    if (state.panel && state.panel !== 'library') controller.current?.update(profile, state.profiles, state.panel);
   }, [state.activeProfileId, profileSignature, state.panel]);
   useEffect(() => {
     if (jump && state.panel === 'assets') {

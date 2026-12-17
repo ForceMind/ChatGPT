@@ -11,6 +11,7 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 await bundle({
   entryPoints: [
     path.join(root, 'src/main/main.ts'),
+    path.join(root, 'src/main/library-worker.ts'),
     path.join(root, 'src/main/preload.ts'),
     path.join(root, 'src/main/answer-preload.ts'),
     path.join(root, 'src/main/update-notice-preload.ts'),

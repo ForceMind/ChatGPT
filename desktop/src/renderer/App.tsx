@@ -32,6 +32,7 @@ import {
 } from './tab-strip';
 import { useTabScroll } from './use-tab-scroll';
 import './style.css';
+const Library = lazy(() => import('./conversations/Library').then((m) => ({ default: m.Library })));
 const Workbench = lazy(() => import('./Workbench').then((module) => ({ default: module.Workbench })));
 import { BROWSER_LANGUAGES, DEFAULT_LANGUAGE } from '../shared/profile-preferences';
 import { LoginDiagnostics } from './LoginDiagnostics';
@@ -489,6 +490,29 @@ function App() {
         </div>
         <Tool icon="plus" label="新建标签页" onClick={() => void send({ type: 'tab:new' })} />
         <div className="drag-space" aria-label="窗口拖动区域" />
+        {state.platform === 'win32' && (
+          <button
+            className={'workspace-action library-toggle ' + (state.panel === 'library' ? 'active' : '')}
+            title="会话库"
+            aria-label="会话库"
+            aria-pressed={state.panel === 'library'}
+            onClick={() => void send({ type: 'panel', panel: state.panel === 'library' ? undefined : 'library' })}
+          >
+            <svg
+              aria-hidden="true"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinejoin="round"
+            >
+              <path d="M3 4h4q5 0 5 3q0-3 5-3h4v15h-4q-5 0-5 2q0-2-5-2H3z M12 7v14" />
+            </svg>
+            会话库
+          </button>
+        )}
         {desktopWorkspaceEnabled(state.platform) && (
           <>
             <button
@@ -656,14 +680,23 @@ function App() {
             </div>
           }
         >
-          <Workbench
-            jump={jump}
-            consumed={() => setJump(undefined)}
-            state={state}
-            close={() => void send({ type: 'panel' })}
-            panel={(panel) => void send({ type: 'panel', panel })}
-            notice={showToast}
-          />
+          {state.panel === 'library' ? (
+            <Library
+              key={profile.id}
+              profileId={profile.id}
+              profileName={profile.name}
+              onClose={() => void send({ type: 'panel' })}
+            />
+          ) : (
+            <Workbench
+              jump={jump}
+              consumed={() => setJump(undefined)}
+              state={state}
+              close={() => void send({ type: 'panel' })}
+              panel={(panel) => void send({ type: 'panel', panel })}
+              notice={showToast}
+            />
+          )}
         </Suspense>
       )}
       {!state.recoveryAccess?.blocking && ['deferred', 'error'].includes(state.recoveryAccess?.phase || '') && (

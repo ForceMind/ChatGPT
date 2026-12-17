@@ -61,7 +61,7 @@ export type Snapshot = SavedState & {
   update?: UpdateStatus;
   overlayImage?: string;
   overlayTransition?: { id: number; phase: 'prepare' | 'visible' | 'release' };
-  panel?: WorkbenchPanel;
+  panel?: WorkbenchPanel | 'library';
   assetError?: string;
 };
 export type Command =
@@ -100,9 +100,10 @@ export type Command =
   | { type: 'recovery:authorize' | 'recovery:defer' | 'recovery:settings' }
   | { type: 'overlay'; open: boolean }
   | { type: 'overlay:ready'; id: number }
-  | { type: 'panel'; panel?: WorkbenchPanel };
+  | { type: 'panel'; panel?: WorkbenchPanel | 'library' };
 export type Reply = { ok: true } | { ok: false; error: string };
 export type Bridge = {
+  library: import('./conversations').LibraryCall;
   snapshot: () => Promise<Snapshot>;
   command: (command: Command) => Promise<Reply>;
   subscribe: (handler: (state: Snapshot) => void) => () => void;

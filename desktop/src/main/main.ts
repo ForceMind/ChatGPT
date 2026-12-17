@@ -1,3 +1,5 @@
+import { LibraryClient, validLibraryRequest } from './conversations/client';
+import type { LibraryRequest } from '../shared/conversations';
 import { protectRemoteInput } from './remote-input';
 import { RecoveryStore, RecentlyClosedPages, resumeURL } from './recovery-store';
 import { RecoveryAccess, type PresenceKey } from './recovery-access';
@@ -133,7 +135,8 @@ let loginDiagnostics: LoginDiagnostics | undefined;
 let loginDiagnosticsError: string | undefined;
 let handoffRunner: HandoffRunner | undefined;
 let handoffError: string | undefined;
-let panel: WorkbenchPanel | undefined;
+let panel: WorkbenchPanel | 'library' | undefined;
+let library: LibraryClient | undefined;
 let assetConversions: AssetConversions | undefined;
 const assetDownloads = new Map<string, AssetDownloads>();
 let overlayOpen = false;
@@ -323,6 +326,10 @@ function activeContents(): WebContents | undefined {
   return views.get(activeProfile().activeTabId)?.webContents;
 }
 function layout(): void {
+  if (library && (panel !== 'library' || library.profile !== activeProfile().id)) {
+    library.close();
+    library = undefined;
+  }
   if (!win || win.isDestroyed()) return;
   const [width, height] = win.getContentSize(),
     s = store.read(),
@@ -378,7 +385,7 @@ function savePanel(): void {
   if (!desktopWorkspace) return;
   store.commit((s) => {
     const p = s.profiles.find((p) => p.id === s.activeProfileId)!;
-    p.workspace = { ...p.workspace, panel };
+    p.workspace = { ...p.workspace, panel: panel === 'library' ? undefined : panel };
   });
 }
 async function checkpointTab(id: string, strict = false, allowMerge = false): Promise<void> {
@@ -1503,7 +1510,10 @@ function validateCommand(value: unknown): asserts value is Command {
   if (c.type === 'overlay:ready' && (!Number.isSafeInteger(c.id) || Number(c.id) < 1)) throw Error('无效绘制序号');
   if (
     c.type === 'panel' &&
-    (!desktopWorkspace || (c.panel !== undefined && !['assets', 'skills', 'agents'].includes(c.panel as string)))
+    (!desktopWorkspace ||
+      (c.panel !== undefined &&
+        !(c.panel === 'library' && process.platform === 'win32') &&
+        !['assets', 'skills', 'agents'].includes(c.panel as string)))
   )
     throw new Error('工作台入口无效');
 }
@@ -1947,6 +1957,59 @@ function trusted(event: IpcMainInvokeEvent): boolean {
   return event.senderFrame.url === 'app://shell/index.html';
 }
 function installIPC(): void {
+  if (process.platform === 'win32')
+    ipcMain.handle('library:request', async (event, profileId: unknown, request: LibraryRequest) => {
+      const valid = () =>
+        trusted(event) &&
+        panel === 'library' &&
+        profileId === activeProfile().id &&
+        !pendingProfiles.has(activeProfile().id);
+      const denied = { error: '请在当前账号的会话库中操作。' };
+      if (typeof profileId !== 'string' || !valid() || !validLibraryRequest(request)) return denied;
+      if (library && library.profile !== profileId) {
+        library.close();
+        library = undefined;
+      }
+      const client = (library ??= new LibraryClient(
+        profileId,
+        path.join(app.getPath('userData'), 'conversation-library-v1'),
+        {
+          seal: async (value) => {
+            if (!(await safeStorage.isAsyncEncryptionAvailable())) throw Error('locked');
+            return safeStorage.encryptStringAsync(value);
+          },
+          unseal: async (value) => (await safeStorage.decryptStringAsync(value)).result
+        }
+      ));
+      const current = () => valid() && client === library;
+      try {
+        let paths: string[] | undefined;
+        if (request.op === 'choose') {
+          const selection = await dialog.showOpenDialog(win!, {
+            title: '选择官方导出包或同批次 JSON 分片',
+            properties: ['openFile', 'multiSelections'],
+            filters: [{ name: '会话导出', extensions: ['zip', 'json'] }]
+          });
+          if (!current()) return denied;
+          if (selection.canceled) return {};
+          paths = selection.filePaths;
+        }
+        const result = await client.call(request, paths);
+        if (!current()) return denied;
+        if (request.op === 'open' && !result.error) {
+          const id = result.conversation?.remoteId;
+          if (!id || !/^[a-zA-Z0-9_-]{1,128}$/.test(id)) return { error: '此来源没有可验证的原会话标识。' };
+          if (store.read().tabs.length >= MAX_TABS) return { error: '请先关闭一个标签页。' };
+          panel = undefined;
+          resetOverlay();
+          createTab(profileId, 'https://chatgpt.com/c/' + id);
+          return {};
+        }
+        return result;
+      } catch {
+        return { error: '未能完成操作，请检查本地资料或重新选择文件。' };
+      }
+    });
   ipcMain.on('updates:cancel-countdown', (event) => {
     if (
       event.sender === idleNoticeWindow?.webContents &&
@@ -2698,6 +2761,8 @@ function createWindow(): void {
     for (const popup of popups.keys()) if (!popup.isDestroyed()) popup.destroy();
   });
   win.on('closed', () => {
+    library?.close();
+    library = undefined;
     win = undefined;
     lastWindowTitle = '';
     clearTimeout(publishTimer);
