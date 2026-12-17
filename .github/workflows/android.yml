@@ -264,6 +264,9 @@ jobs:
           if [ "${{ inputs.ui_only }}" != true ]; then
             phone_filter=()
             tablet_filter='com.forcemind.chatgpt.profiles.WorkbenchTest'
+            if [ "${{ inputs.workbench_only }}" = true ]; then
+              phone_filter=("-Pandroid.testInstrumentationRunnerArguments.class=$tablet_filter")
+            fi
             if [ "${{ inputs.handoff_only }}" = true ]; then
               tablet_filter='com.forcemind.chatgpt.profiles.WorkbenchTest#assetDialogHandsActualFilesToTargetWebpageAndSendsOnce'
               phone_filter=("-Pandroid.testInstrumentationRunnerArguments.class=$tablet_filter")
