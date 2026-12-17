@@ -36,7 +36,7 @@ test('Windows library imports, selects a branch, searches and survives a restart
   let app: ElectronApplication | undefined;
   async function launch() {
     app = await electron.launch({
-      args: [fileURLToPath(new URL('..', import.meta.url))],
+      args: [path.resolve(fileURLToPath(new URL('..', import.meta.url)))],
       env: {
         ...process.env,
         PROFILES_E2E: '1',
