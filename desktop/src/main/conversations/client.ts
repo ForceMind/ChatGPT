@@ -37,6 +37,8 @@ export function validLibraryRequest(r: LibraryRequest) {
       );
     case 'import':
       return string(r.token, 64) && r.confirmed === true;
+    case 'export-page':
+    case 'export-help':
     case 'choose':
     case 'pause':
     case 'cancel':

@@ -685,6 +685,7 @@ function App() {
               key={profile.id}
               profileId={profile.id}
               profileName={profile.name}
+              profileColor={profile.color}
               onClose={() => void send({ type: 'panel' })}
             />
           ) : (

@@ -1966,6 +1966,23 @@ function installIPC(): void {
         !pendingProfiles.has(activeProfile().id);
       const denied = { error: '请在当前账号的会话库中操作。' };
       if (typeof profileId !== 'string' || !valid() || !validLibraryRequest(request)) return denied;
+      if (request.op === 'export-help') {
+        try {
+          await shell.openExternal(
+            'https://help.openai.com/en/articles/7260999-exporting-your-chatgpt-history-and-data'
+          );
+          return {};
+        } catch {
+          return { error: '无法打开官方说明，请检查默认浏览器。' };
+        }
+      }
+      if (request.op === 'export-page') {
+        if (store.read().tabs.length >= MAX_TABS) return { error: '请先关闭一个标签页。' };
+        panel = undefined;
+        resetOverlay();
+        createTab(profileId);
+        return {};
+      }
       if (library && library.profile !== profileId) {
         library.close();
         library = undefined;

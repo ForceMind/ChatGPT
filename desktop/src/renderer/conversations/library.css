@@ -191,3 +191,26 @@
   .cv-reader-header { grid-template-columns: minmax(0, 1fr); }
   .cv-reader-header > button { justify-self: start; }
 }
+
+.cv-modal:has(.cv-export) { width: min(560px, calc(100% - 32px)); border: none; border-radius: 20px; box-shadow: 0 10px 42px #0002; }
+.cv-modal:has(.cv-export) .cv-modal-header { padding: 25px 28px 0 32px; border: none; }
+.cv-export { padding: 12px 32px 24px; line-height: 1.55; }
+.cv-export-account, .cv-account, .cv-export-help, .cv-export-help button { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.cv-account { font-weight: 600; overflow-wrap: anywhere; }
+.cv-account .dot { width: 7px; height: 7px; border-radius: 50%; }
+.cv-export-switch { display: grid; grid-template-columns: 1fr 1fr; border-radius: 10px; background: var(--cv-soft); padding: 4px; margin: 20px 0; }
+.cv-export-switch button { padding: 8px; color: var(--cv-gray); border-radius: 8px; }
+.cv-export-switch button[aria-pressed=true] { background: white; box-shadow: 0 0 0 1px #0001; color: var(--cv-ink); font-weight: 600; }
+.cv-export-steps { padding: 0; list-style: none; counter-reset: step; }
+.cv-export-steps li { position: relative; padding: 9px 0 24px 41px; counter-increment: step; }
+.cv-export-steps li::before { content: counter(step); position: absolute; left: 0; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--cv-soft); font-weight: 600; }
+.cv-export strong { font-size: 15px; }
+.cv-export-steps li p, .cv-export > p { margin-top: 8px; }
+.cv-export-steps p, .cv-export-help, .cv-export-file span { color: var(--cv-gray); font-size: 13px; }
+.cv-export-help { border-top: 1px solid var(--cv-line); padding-top: 17px; }
+.cv-export-help button { font-weight: 600; color: var(--cv-ink); }
+.cv-export-help svg { width: 15px; }
+.cv-export-actions { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+.cv-export-actions button { min-height: 40px; padding: 0 24px; }
+.cv-export-actions button:only-child { width: 100%; }
+.cv-export-file { display: grid; justify-items: center; gap: 8px; padding: 26px 12px; border: 1px solid var(--cv-line); border-radius: 10px; background: #fafafa; text-align: center; }

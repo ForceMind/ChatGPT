@@ -26,6 +26,7 @@ function workspaceLabel(workspace: string) {
 type LibraryProps = {
   profileId: string;
   profileName: string;
+  profileColor: string;
   onClose: () => void;
 };
 type Selection = { conversation: Conversation; leaf: string; match?: string };
@@ -37,7 +38,7 @@ export function Library(props: LibraryProps) {
   return <ProfileLibrary key={props.profileId} {...props} />;
 }
 
-function ProfileLibrary({ profileId, profileName, onClose }: LibraryProps) {
+function ProfileLibrary({ profileId, profileName, profileColor, onClose }: LibraryProps) {
   const [query, setQuery] = useState<LibraryQuery>({ text: '', workspace: '' });
   const [items, setItems] = useState<LibraryItem[]>([]);
   const [total, setTotal] = useState(0);
@@ -52,6 +53,7 @@ function ProfileLibrary({ profileId, profileName, onClose }: LibraryProps) {
   const [error, setError] = useState('');
   const [job, setJob] = useState<ImportStatus>();
   const [busy, setBusy] = useState(false);
+  const [showReport, setShowReport] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [dialog, setDialog] = useState<ContentDialog>();
   const [refresh, setRefresh] = useState(0);
@@ -279,6 +281,7 @@ function ProfileLibrary({ profileId, profileName, onClose }: LibraryProps) {
       if (!mounted.current) return;
       if (request.op === 'cancel' || result.job) setJob(result.job);
       if (result.job) {
+        setShowReport(true);
         if (result.job.stage === 'done' || result.job.stage === 'paused' || result.job.stage === 'cancelled') {
           setRefresh((current) => current + 1);
         }
@@ -349,6 +352,7 @@ function ProfileLibrary({ profileId, profileName, onClose }: LibraryProps) {
               className="cv-primary"
               onClick={() => {
                 setError('');
+                setShowReport(false);
                 setImportOpen(true);
               }}
             >
@@ -579,7 +583,14 @@ function ProfileLibrary({ profileId, profileName, onClose }: LibraryProps) {
             </button>
           )}
           {job && (
-            <button type="button" className="cv-link cv-import-status" onClick={() => setImportOpen(true)}>
+            <button
+              type="button"
+              className="cv-link cv-import-status"
+              onClick={() => {
+                setShowReport(true);
+                setImportOpen(true);
+              }}
+            >
               <Icon name="restore" size={16} />{' '}
               {job.stage === 'ready' ? '待绑定资料' : job.stage === 'running' ? '正在导入' : '最近导入'}
             </button>
@@ -673,6 +684,7 @@ function ProfileLibrary({ profileId, profileName, onClose }: LibraryProps) {
                     className="cv-primary"
                     onClick={() => {
                       setError('');
+                      setShowReport(false);
                       setImportOpen(true);
                     }}
                   >
@@ -687,7 +699,9 @@ function ProfileLibrary({ profileId, profileName, onClose }: LibraryProps) {
 
       {importOpen && (
         <ImportDialog
-          job={job}
+          profileColor={profileColor}
+          guide={(op) => void importAction({ op })}
+          job={!showReport && (job?.stage === 'done' || job?.stage === 'cancelled') ? undefined : job}
           busy={busy}
           profileName={profileName}
           error={error}

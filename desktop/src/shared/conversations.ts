@@ -60,7 +60,7 @@ export type LibraryRequest =
   | { op: 'read' | 'open' | 'report'; id: string; workspace: string }
   | { op: 'tags'; id: string; workspace: string; tags: string[] }
   | { op: 'preview'; id: string; workspace: string; file: string }
-  | { op: 'choose' | 'status' | 'pause' | 'cancel' }
+  | { op: 'export-page' | 'export-help' | 'choose' | 'status' | 'pause' | 'cancel' }
   | { op: 'import'; token: string; confirmed: boolean };
 export type LibraryResult = {
   items?: LibraryItem[];

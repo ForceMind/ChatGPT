@@ -54,7 +54,15 @@ test('Windows library imports, selects a branch, searches and survives a restart
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] });
     }, source);
     await page.locator('.cv-sidebar').getByRole('button', { name: '导入记录' }).click();
+    await expect(page.getByRole('button', { name: '如何导出' })).toHaveAttribute('aria-pressed', 'true');
+    await page.getByRole('button', { name: '前往 ChatGPT' }).click();
+    await expect(page.locator('.conversation-library')).toHaveCount(0);
+    await page.getByRole('button', { name: '会话库', exact: true }).click();
+    await page.locator('.cv-sidebar').getByRole('button', { name: '导入记录' }).click();
+    await page.getByRole('button', { name: '已有导出包' }).click();
+    await expect(page.getByRole('dialog')).toContainText('选择官方导出包');
     await page.getByRole('button', { name: '选择本地文件' }).click();
+    await expect(page.getByRole('dialog')).toContainText('核对导入范围');
     await page.getByRole('button', { name: '确认导入' }).click();
     await expect(page.getByRole('dialog')).toContainText('导入报告');
     await page.getByRole('button', { name: '进入会话库' }).click();
