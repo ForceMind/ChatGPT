@@ -366,7 +366,7 @@ export class AssetStore {
   private current: AssetLibrary;
   constructor(
     dataDirectory: string,
-    private readonly grouped = process.platform === 'win32'
+    private readonly grouped = process.platform === 'win32' || process.platform === 'darwin'
   ) {
     if (!path.isAbsolute(dataDirectory)) throw new Error('资产数据目录必须为绝对路径');
     this.directory = path.join(dataDirectory, 'assets');

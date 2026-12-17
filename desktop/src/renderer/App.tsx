@@ -107,7 +107,7 @@ function App() {
   const scrollTabs = state?.platform === 'darwin' || state?.platform === 'win32';
   const activeProfile = state?.profiles.find((p) => p.id === state.activeProfileId);
   const tabs = state?.tabs.filter((t) => t.profileId === activeProfile?.id) ?? [];
-  const tabWidth = state?.platform === 'win32' ? windowsTabWidth(tabStripWidth) : TAB_MIN_WIDTH;
+  const tabWidth = scrollTabs ? windowsTabWidth(tabStripWidth) : TAB_MIN_WIDTH;
   const tabScroll = useTabScroll(
     shellReady && scrollTabs,
     activeProfile?.activeTabId,
