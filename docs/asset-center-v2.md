@@ -34,4 +34,10 @@ Windows 会话库 1.0 的[三栏视觉方向](images/windows-conversation-librar
 
 [Windows 官方导出引导效果图](images/windows-library-export-guide.png)已确认。沿用白灰弹窗和黑色主按钮，账号色点辅助核对。首次导入显示「如何导出」，已有文件可直接选择。按[官方说明](https://help.openai.com/en/articles/7260999-exporting-your-chatgpt-history-and-data)提示申请、下载时限和账号核对。[导出与导入交互线稿](images/windows-library-export-flow.png)已确认。前往 ChatGPT 使用当前账号，由用户在网页确认申请。已有文件可跳过指引，未完成任务优先显示进度。切换账号后重新选择文件，不扫描下载目录。Windows 2026.12.18-alpha.2 已接入，类型、Lint、格式、构建和 8 项会话库单测通过，[Windows 合成验收与打包](https://github.com/ForceMind/ChatGPT/actions/runs/50100345428)和 [Desktop CI](https://github.com/ForceMind/ChatGPT/actions/runs/50100277797) 均通过。9097837 单测 135 通过、1 跳过，端到端 31 通过、17 跳过，含引导返回、导入确认及重启恢复。已核验归档与 x64 EXE，安装包 SHA-256 为 `cd25c35b593b77ba88a131f2edf91581ddbf201db8b8b54f19c0d6c882d97e6b`。未申请真实导出，未正式发布。
 
+### 会话库 1.0 第一批 · Windows 验收与 macOS、Android 同步
+
+1. Windows 保持 2026.12.18-alpha.2。已复核安装包与上述构建记录的版本、来源和 SHA-256，复用同一源码的 CI 结果。仍需在个人电脑用自选真实导出包核对导入、搜索、分支与重启。增量归档暂缓，试作未并入第一批。
+2. 视觉方向待确认。静态效果图均使用示例数据，未启动本机浏览器。[macOS 三栏](images/library-v1-macos.png)保留标签与拖动空白；[Android 手机](images/library-v1-android-phone.png)分别显示列表与正文；[Android 平板](images/library-v1-android-tablet.png)横屏并排显示，详情从右上角打开。白底、浅灰选中、黑色主操作，账号色点配文字，缺失附件用灰字说明，错误用暗红文字。下一步在视觉确认后绘制导入、阅读和异常恢复线稿，交互确认后再实现。
+3. 沿用官方导出、本地加密、账号隔离和只读副本。各端独立使用，切换账号不沿用已选文件，不采集网页。正式发布、官网和更新清单仍使用现有版本。
+
 网页恢复快照保留原有生命周期，不作为完整历史。各设备继续独立运行。会话库研究与本次三端资产中心同步分开进行。
