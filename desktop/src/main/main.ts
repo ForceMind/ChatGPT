@@ -1511,9 +1511,7 @@ function validateCommand(value: unknown): asserts value is Command {
   if (
     c.type === 'panel' &&
     (!desktopWorkspace ||
-      (c.panel !== undefined &&
-        !(c.panel === 'library' && process.platform === 'win32') &&
-        !['assets', 'skills', 'agents'].includes(c.panel as string)))
+      (c.panel !== undefined && !['assets', 'skills', 'agents', 'library'].includes(c.panel as string)))
   )
     throw new Error('工作台入口无效');
 }
@@ -1957,7 +1955,7 @@ function trusted(event: IpcMainInvokeEvent): boolean {
   return event.senderFrame.url === 'app://shell/index.html';
 }
 function installIPC(): void {
-  if (process.platform === 'win32')
+  if (desktopWorkspace)
     ipcMain.handle('library:request', async (event, profileId: unknown, request: LibraryRequest) => {
       const valid = () =>
         trusted(event) &&

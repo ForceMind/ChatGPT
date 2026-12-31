@@ -490,7 +490,7 @@ function App() {
         </div>
         <Tool icon="plus" label="新建标签页" onClick={() => void send({ type: 'tab:new' })} />
         <div className="drag-space" aria-label="窗口拖动区域" />
-        {state.platform === 'win32' && (
+        {desktopWorkspaceEnabled(state.platform) && (
           <button
             className={'workspace-action library-toggle ' + (state.panel === 'library' ? 'active' : '')}
             title="会话库"
@@ -682,6 +682,7 @@ function App() {
         >
           {state.panel === 'library' ? (
             <Library
+              mac={state.platform === 'darwin'}
               key={profile.id}
               profileId={profile.id}
               profileName={profile.name}

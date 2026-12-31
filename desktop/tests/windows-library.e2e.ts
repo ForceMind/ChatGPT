@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { shellWindow } from './helpers/shell';
-test('Windows library imports, selects a branch, searches and survives a restart', async () => {
-  test.skip(process.platform !== 'win32');
+test('Desktop library imports, selects a branch, searches and survives a restart', async () => {
+  test.skip(!['win32', 'darwin'].includes(process.platform));
   const root = mkdtempSync(path.join(tmpdir(), 'library-windows-fixture-'));
   const source = path.join(root, 'conversations.json');
   const server = createServer((_req, res) => res.end('<title>Local fixture</title><textarea></textarea>'));
@@ -73,7 +73,10 @@ test('Windows library imports, selects a branch, searches and survives a restart
     await expect(page.locator('.cv-messages')).not.toContainText('右侧内容');
     await app!.close();
     page = await launch();
-    await page.getByLabel('搜索标题和消息').fill('左侧');
+    const search = page.getByLabel('搜索标题和消息');
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+k' : 'Control+k');
+    await expect(search).toBeFocused();
+    await search.fill('左侧');
     await page.locator('.cv-list-item').filter({ hasText: '左侧内容' }).click();
     await expect(page.locator('.cv-messages')).toContainText('左侧内容');
     await page.getByRole('button', { name: '关闭会话库' }).click();

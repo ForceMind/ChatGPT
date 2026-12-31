@@ -24,6 +24,7 @@ function workspaceLabel(workspace: string) {
 }
 
 type LibraryProps = {
+  mac: boolean;
   profileId: string;
   profileName: string;
   profileColor: string;
@@ -38,7 +39,7 @@ export function Library(props: LibraryProps) {
   return <ProfileLibrary key={props.profileId} {...props} />;
 }
 
-function ProfileLibrary({ profileId, profileName, profileColor, onClose }: LibraryProps) {
+function ProfileLibrary({ mac, profileId, profileName, profileColor, onClose }: LibraryProps) {
   const [query, setQuery] = useState<LibraryQuery>({ text: '', workspace: '' });
   const [items, setItems] = useState<LibraryItem[]>([]);
   const [total, setTotal] = useState(0);
@@ -188,7 +189,7 @@ function ProfileLibrary({ profileId, profileName, profileColor, onClose }: Libra
     }
     function shortcut(event: KeyboardEvent) {
       if (event.defaultPrevented || event.repeat || dialog || importOpen || event.altKey) return;
-      if (event.ctrlKey && event.key.toLowerCase() === 'k') {
+      if ((mac ? event.metaKey : event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
         focusSearch();
       }
@@ -205,7 +206,7 @@ function ProfileLibrary({ profileId, profileName, profileColor, onClose }: Libra
       window.removeEventListener('workbench-close', closeTop);
       window.removeEventListener('keydown', shortcut);
     };
-  }, [dialog, importOpen]);
+  }, [dialog, importOpen, mac]);
 
   function changeQuery(fields: Partial<LibraryQuery>) {
     setLoading(true);
@@ -382,7 +383,7 @@ function ProfileLibrary({ profileId, profileName, profileColor, onClose }: Libra
                 <Icon name="close" size={15} />
               </button>
             ) : (
-              <kbd>Ctrl K</kbd>
+              <kbd>{mac ? '⌘ K' : 'Ctrl K'}</kbd>
             )}
           </div>
           <nav className="cv-tabs" aria-label="会话视图">
