@@ -74,6 +74,8 @@ test('Desktop library imports, selects a branch, searches and survives a restart
     await app!.close();
     page = await launch();
     const search = page.getByLabel('搜索标题和消息');
+    // The library chunk is loaded on demand after the panel IPC round trip.
+    await expect(search).toBeVisible();
     await page.keyboard.press(process.platform === 'darwin' ? 'Meta+k' : 'Control+k');
     await expect(search).toBeFocused();
     await search.fill('左侧');

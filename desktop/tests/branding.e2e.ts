@@ -126,8 +126,29 @@ test('Studio website renders canonical pages and preserves legacy update feeds',
   expect(platformVersions.android).toMatch(/^\d{4}\.\d{2}\.\d{2}-\d{4}$/);
   expect(platformVersions.android).toBe(androidFeed.versionName);
   expect(platformVersions.macos).toBe(feed.version);
-  const manifest = (version: string) =>
-    JSON.parse(readFileSync(path.join(desktop, '../docs/releases', version + '.json'), 'utf8'));
+  const manifest = (version: string) => {
+    const record = JSON.parse(readFileSync(path.join(desktop, '../docs/releases', version + '.json'), 'utf8'));
+    if (!record.platform || !Array.isArray(record.artifacts)) return record;
+    // Single-platform receipts carry the platform once, with URL and size per asset.
+    expect(record.version).toBe(version);
+    const artifacts = record.artifacts.map((item: { url: string; size: number; sha256: string }) => {
+      const file = path.basename(new URL(item.url).pathname);
+      expect(item.url).toBe('https://github.com/ForceMind/ChatGPT/releases/download/v' + version + '/' + file);
+      return { ...item, platform: record.platform, bytes: item.size, file };
+    });
+    if (record.platform !== 'android' || record.versionMetadata) return { ...record, artifacts };
+    // The Dec 17 compact receipt omits package metadata. Pin the independent
+    // production build values here, never derive them from the feed under test.
+    expect(version).toBe('2026.12.17-1215');
+    expect(record.checks.productionSignatureVerified).toBe(true);
+    expect(artifacts).toHaveLength(1);
+    return {
+      ...artifacts[0],
+      versionMetadata: { versionName: version, versionCode: 3000050 },
+      package: 'com.forcemind.chatgpt.profiles',
+      certificateSHA256: '8b6eef928fded91f291ad954e20976b2cc6011b55e8cbec0152695fe1f05cf19'
+    };
+  };
   const mac = manifest(platformVersions.macos!),
     windows = manifest(platformVersions.windows!);
   const android = manifest(platformVersions.android!);

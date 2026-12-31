@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type {
   Conversation,
   ImportStatus,
@@ -177,8 +177,9 @@ function ProfileLibrary({ mac, profileId, profileName, profileColor, onClose }: 
     };
   }, [call, running]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     function focusSearch() {
+      if (dialog || importOpen) return;
       search.current?.focus();
       search.current?.select();
     }
