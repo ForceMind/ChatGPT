@@ -459,6 +459,7 @@ public final class MainActivity extends ComponentActivity implements HandoffCont
         StudioPageActions.action(sheet,"强制刷新","绕过本页缓存，保留登录与本地草稿","refresh",enabled,()->{sheet.dismiss();refreshPage(true);});
         sheet.row("标签管理","","",()->{sheet.dismiss();showTabOverview();});
         sheet.row("新建标签页","","plus",()->{sheet.dismiss();if(change(next->next.addTab(next.current())))showCurrent();});
+        sheet.row("会话库","","book",()->{sheet.dismiss();ConversationLibraryActivity.launch(this,state.current());});
         sheet.row("资产库","","folder",()->{sheet.dismiss();startActivity(new Intent(this,AssetWorkbenchActivity.class).putExtra(AssetWorkbenchActivity.ACCOUNT,state.activeAccount));});
         sheet.row("能力库","","spark",()->{sheet.dismiss();startActivity(new Intent(this,AssetWorkbenchActivity.class).putExtra(AssetWorkbenchActivity.ACCOUNT,state.activeAccount).putExtra("skills",true));});
         sheet.row("网络",memory.network().status(),"",()->{sheet.dismiss();NetworkSheet.show(this,memory.network());});
@@ -575,6 +576,10 @@ public final class MainActivity extends ComponentActivity implements HandoffCont
     }
     @Override protected void onActivityResult(int code, int result, Intent intent) {
         super.onActivityResult(code, result, intent);
+        if(code==ConversationLibraryActivity.OPEN){
+            if(result==RESULT_OK&&intent!=null&&state!=null&&change(next->ConversationLibraryActivity.openTab(next,state.activeAccount,intent)))showCurrent();
+            return;
+        }
         if (code == 10 && fileCallback != null) {
             List<Uri> uris = new ArrayList<>();
             if (result == RESULT_OK && intent != null && active(fileOwner)) {

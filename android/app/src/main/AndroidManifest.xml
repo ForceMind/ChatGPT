@@ -14,6 +14,7 @@
         <activity android:name="com.journeyapps.barcodescanner.CaptureActivity" android:exported="false"
             android:screenOrientation="behind" android:clearTaskOnLaunch="false"
             tools:replace="android:screenOrientation,android:clearTaskOnLaunch" />
+        <activity android:name=".ConversationLibraryActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".AssetWorkbenchActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <provider android:name=".HandoffFileProvider" android:authorities="${applicationId}.handoff" android:exported="false" android:grantUriPermissions="false" />
         <activity android:name=".AssetPreviewActivity" android:exported="false" />

@@ -378,7 +378,7 @@ public class EnvironmentBrowserActivity extends ComponentActivity implements Env
         sheet.row("查看网页任务","进度、结果和目标对话","",()->{sheet.dismiss();showHandoffHistory();}).setContentDescription("查看网页任务");
         sheet.row("标签管理","切换或关闭标签页","",()->{sheet.dismiss();tabs();});
         if(BuildConfig.APP_UPDATES_ENABLED)sheet.row("应用更新","","",()->{sheet.dismiss();AppUpdateActivity.open(this);});
-        sheet.row("新建标签页","","plus",()->{sheet.dismiss();newTab();});sheet.row("账号管理","","user",()->{sheet.dismiss();accounts();});sheet.row("资产库","","folder",()->{sheet.dismiss();assets(false);});sheet.row("能力库","","spark",()->{sheet.dismiss();assets(true);});sheet.row("网络设置","","",()->{sheet.dismiss();startActivity(new Intent(this,MainActivity.class).putExtra("networkSettings",true));});sheet.row("恢复草稿","查看本地保存的草稿","",()->{sheet.dismiss();recoverySheet();});sheet.show();
+        sheet.row("新建标签页","","plus",()->{sheet.dismiss();newTab();});sheet.row("账号管理","","user",()->{sheet.dismiss();accounts();});sheet.row("会话库","","book",()->{sheet.dismiss();ConversationLibraryActivity.launch(this,state.find(accountId));});sheet.row("资产库","","folder",()->{sheet.dismiss();assets(false);});sheet.row("能力库","","spark",()->{sheet.dismiss();assets(true);});sheet.row("网络设置","","",()->{sheet.dismiss();startActivity(new Intent(this,MainActivity.class).putExtra("networkSettings",true));});sheet.row("恢复草稿","查看本地保存的草稿","",()->{sheet.dismiss();recoverySheet();});sheet.show();
     }
     private void recoverySheet(){
         if(current==null||current.record==null)return;Entry e=current;JSONObject doc=e.record.optJSONObject("document");StudioSheet sheet=new StudioSheet(this,"恢复草稿","本地副本不会自动发送");if(doc==null){sheet.body.addView(sheet.text("暂无本地草稿",14));}else{TextView copy=sheet.text(doc.optString("draft").isEmpty()?"暂无草稿文字":doc.optString("draft"),15);copy.setTextIsSelectable(true);sheet.body.addView(copy);sheet.action("恢复到当前页面",true,()->{sheet.dismiss();if(e.liveDocument==null){notice("请先继续页面，等待编辑器就绪");return;}e.pendingRestore=doc;conflict(e,e.liveDocument);});}sheet.show();
@@ -497,7 +497,12 @@ public class EnvironmentBrowserActivity extends ComponentActivity implements Env
         if(fileResult!=null){if(!filePrompt.isComplete())fileResult.complete(filePrompt.dismiss());fileResult=null;filePrompt=null;fileOwner=null;renderHeader();}
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
-        super.onActivityResult(request,result,data);if(request!=804||fileResult==null)return;
+        super.onActivityResult(request,result,data);
+        if(request==ConversationLibraryActivity.OPEN){
+            if(result==RESULT_OK&&data!=null)update(s->ConversationLibraryActivity.openTab(s,accountId,data));
+            return;
+        }
+        if(request!=804||fileResult==null)return;
         GeckoResult<GeckoSession.PromptDelegate.PromptResponse> pending=fileResult;GeckoSession.PromptDelegate.FilePrompt prompt=filePrompt;Entry owner=fileOwner;EnvironmentTransferController.Lease lease=fileLease;
         if(result!=RESULT_OK||data==null||owner!=current||!owns(owner)||owner.epoch!=fileEpoch||!owner.url.equals(fileUrl)||!routeReady){cancelFile();return;}
         ArrayList<Uri> uris=new ArrayList<>();try{

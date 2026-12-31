@@ -80,6 +80,93 @@ public class WorkbenchTest {
         scene.onActivity(a->{WebView web=a.getWindow().getDecorView().findViewWithTag("asset-html-preview");web.getSettings().setJavaScriptEnabled(true);web.evaluateJavascript("JSON.stringify({body:document.body ? document.body.innerText : '',ran:window.shouldNotExecute===true})",value->{web.getSettings().setJavaScriptEnabled(false);try{JSONObject result=new JSONObject(String.valueOf(new JSONTokener(value).nextValue()));authorScriptRan.set(result.getBoolean("ran"));body.set(result.getString("body"));}catch(JSONException e){body.set("Invalid DOM result: "+value);}});});
         until(()->body.get()!=null);assertFalse("HTML author script executed",authorScriptRan.get());return body.get();
     }
+    private byte[] libraryZIP() throws Exception {
+        String messages="{\"id\":\"test-one\",\"workspace_id\":\"team\",\"title\":\"合成资料标题\",\"current_node\":\"b\",\"mapping\":{"
+            +"\"root\":{\"parent\":null,\"message\":{\"role\":\"user\",\"content\":\"测试问题\"}},"
+            +"\"a\":{\"parent\":\"root\",\"message\":{\"role\":\"assistant\",\"content\":\"左侧内容样例\"}},"
+            +"\"b\":{\"parent\":\"root\",\"message\":{\"role\":\"assistant\",\"content\":\"右侧内容样例\","
+            +"\"attachments\":[{\"id\":\"file-fixture\",\"name\":\"本地报告.txt\",\"mime_type\":\"text/plain\"},{\"id\":\"file-other\",\"name\":\"缺失文件\"}]}}}}";
+        ByteArrayOutputStream bytes=new ByteArrayOutputStream();
+        try(java.util.zip.ZipOutputStream zip=new java.util.zip.ZipOutputStream(bytes)){
+            zip.putNextEntry(new java.util.zip.ZipEntry("conversations.json"));
+            zip.write(("["+messages+","+messages.replace("team","second")+ ",{}]").getBytes(StandardCharsets.UTF_8));zip.closeEntry();
+            zip.putNextEntry(new java.util.zip.ZipEntry("file-fixture-notes.txt"));
+            zip.write("合成附件正文".getBytes(StandardCharsets.UTF_8));zip.closeEntry();
+        }
+        return bytes.toByteArray();
+    }
+    private ConversationArchive inspectLibrary(byte[] bytes)throws Exception{
+        ConversationArchive source=new ConversationArchive(context);
+        source.add("example.zip",new ByteArrayInputStream(bytes));source.finish();return source;
+    }
+    private boolean libraryText(View root,String expected){
+        if(root instanceof TextView&&expected.contentEquals(((TextView)root).getText())&&root.isShown())return true;
+        if(root instanceof ViewGroup){
+            ViewGroup group=(ViewGroup)root;
+            for(int i=0;i<group.getChildCount();i++)if(libraryText(group.getChildAt(i),expected))return true;
+        }
+        return false;
+    }
+    @Test public void conversationLibraryResumesIsolatesAndLocatesBranches()throws Exception{
+        byte[] sample=libraryZIP();
+        WorkspaceState workspace=WorkspaceFiles.read(context.getFilesDir());
+        String owner=workspace.current().id;
+        assertEquals(other,owner);
+        try(ConversationVault vault=new ConversationVault(context,owner);ConversationArchive source=inspectLibrary(sample)){
+            assertEquals(3,source.rows.size());assertTrue(vault.catalog().isEmpty());
+            JSONObject first=vault.next(source,vault.prepare(source));
+            assertEquals(1,first.getInt("added"));vault.stop(first,false);
+        }
+        try(ConversationVault vault=new ConversationVault(context,owner);ConversationArchive source=inspectLibrary(sample)){
+            JSONObject task=vault.prepare(source);assertEquals(1,task.getInt("cursor"));
+            while(task.getInt("cursor")<source.rows.size())task=vault.next(source,task);
+            assertEquals("done",vault.latest().getString("stage"));assertEquals(2,task.getInt("added"));
+            assertEquals(1,task.getInt("failed"));assertEquals(2,task.getInt("missing"));
+            ConversationSearch query=new ConversationSearch("左侧","team","assistant","","",true,0);
+            query.run(vault,vault.catalog(),()->false);assertEquals(1,query.total);
+            String id=query.hits.get(0).summary.getString("id");JSONObject c=vault.read(id);
+            assertEquals("a",ConversationRecord.locate(c,query.hits.get(0).message));
+            assertEquals("b",c.getString("current"));
+            JSONObject file=ConversationRecord.branch(c,"b").get(1).getJSONArray("files").getJSONObject(0);
+            assertEquals("合成附件正文",new String(vault.preview(id,file),StandardCharsets.UTF_8));
+            vault.tag(id,"本地标签",true);
+            JSONObject repeat=vault.next(source,vault.prepare(source));assertEquals(1,repeat.getInt("skipped"));
+            assertTrue(ConversationSearch.labels(vault.read(id)).contains("本地标签"));
+            try{new ConversationVault(context,account).close();fail("Inactive account opened");}catch(IOException expected){}
+        }
+        byte[] encrypted=Files.readAllBytes(new File(context.getNoBackupFilesDir(),"library-"+owner+".db").toPath());
+        for(String value:new String[]{"合成资料标题","本地报告.txt","合成附件正文","本地标签","左侧内容样例"})
+            assertFalse(new String(encrypted,StandardCharsets.UTF_8).contains(value));
+        Intent open=new Intent(context,ConversationLibraryActivity.class).putExtra("libraryOwner",owner)
+                .putExtra("libraryStore",workspace.current().storageId);
+        try(ActivityScenario<ConversationLibraryActivity> scene=ActivityScenario.launch(open)){
+            AtomicBoolean ready=new AtomicBoolean();
+            until(()->{scene.onActivity(a->{
+                ListView list=find(a.getWindow().getDecorView(),ListView.class);
+                ready.set(list!=null&&list.getCount()>0&&list.getChildCount()>0);
+            });return ready.get();});
+            scene.onActivity(a->{
+                EditText search=find(a.getWindow().getDecorView(),EditText.class);search.setText("左侧");
+            });
+            until(()->{scene.onActivity(a->ready.set(libraryText(a.getWindow().getDecorView(),"左侧内容样例")));return ready.get();});
+            scene.onActivity(a->{
+                ListView list=find(a.getWindow().getDecorView(),ListView.class);
+                assertTrue(list.performItemClick(list.getChildAt(0),0,0));
+            });
+            until(()->{scene.onActivity(a->ready.set(libraryText(a.getWindow().getDecorView(),"1 / 2")));return ready.get();});
+            scene.onActivity(a->{
+                View root=a.getWindow().getDecorView();assertTrue(libraryText(root,"左侧内容样例"));
+                assertFalse(libraryText(root,"右侧内容样例"));
+                a.getOnBackPressedDispatcher().onBackPressed();
+                assertEquals("左侧",find(root,EditText.class).getText().toString());
+            });
+        }
+        workspace.activeAccount=account;new StateStore(context.getFilesDir()).save(workspace);
+        try(ConversationVault empty=new ConversationVault(context,account)){assertTrue(empty.catalog().isEmpty());}
+        try{ConversationLibraryActivity.openTab(workspace,owner,open.putExtra("libraryConversation","test-one"));fail("Changed owner");}
+        catch(IllegalStateException expected){}
+    }
+
     private void tapNative(String label)throws Exception{
         until(()->{
             android.view.accessibility.AccessibilityNodeInfo root=InstrumentationRegistry.getInstrumentation().getUiAutomation().getRootInActiveWindow();
