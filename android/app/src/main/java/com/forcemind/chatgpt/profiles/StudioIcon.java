@@ -10,7 +10,6 @@ final class StudioIcon extends Drawable {
     private void path(Canvas c,float...points){Path p=shape;p.reset();p.moveTo(points[0],points[1]);for(int i=2;i<points.length;i+=2)p.lineTo(points[i],points[i+1]);c.drawPath(p,paint);}
     @Override public void draw(Canvas canvas){canvas.save();canvas.translate(getBounds().left,getBounds().top);canvas.scale(getBounds().width()/24f,getBounds().height()/24f);
         switch(name){
-            case "back"->{path(canvas,11,5,4,12,11,19);path(canvas,4,12,21,12);}
             case "next"->path(canvas,9,5,16,12,9,19);
             case "info"->{canvas.drawCircle(12,12,9,paint);path(canvas,12,11,12,16);path(canvas,12,7,12,7.5f);}
             case "filter"->{path(canvas,3,7,7,7);path(canvas,11,7,21,7);canvas.drawCircle(9,7,2,paint);path(canvas,3,17,13,17);path(canvas,17,17,21,17);canvas.drawCircle(15,17,2,paint);}
